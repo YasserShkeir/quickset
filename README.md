@@ -24,25 +24,93 @@ async def list_articles(min_score: int = 0) -> list[ArticleOut]:
 ```
 
 This is an ordinary [Django-Bolt](https://github.com/dj-bolt/django-bolt)
-handler that returns a QuerySet. With `@api.get`, Django builds the QuerySet
-and compiles it to SQL again for each request. With `@quickset.get`, that
-happens a few times when the server starts, and each request runs the recorded
-statement.
+handler that returns a QuerySet. The only change is the decorator:
+`@quickset.get` in place of `@api.get`.
 
-quickset does this only when it can show that the response stays the same.
-When it cannot, the route is registered as a normal Django-Bolt route, and
-quickset says why:
+## What changes for a request
 
-```text
-$ python manage.py quickset check
-GET /articles                            native  blog.api.list_articles
-GET /prices                              plan    blog.api.prices
-    not native: the column 'price' is a DecimalField, which the native executor does not read yet
-GET /search                              orm     blog.api.search
-    not plan: the query uses a value that is computed from a parameter (for example a contains lookup), which a fixed statement cannot reproduce
+<p align="center"><img src="docs/assets/request-path.svg" width="880" alt="Three lanes, one for each way to serve a request. Django-Bolt alone reads the request, builds the QuerySet, compiles it to SQL, runs the query, then checks the rows and writes the JSON. On the plan tier of quickset, building and compiling are replaced by one step: pick the recorded statement and bind the values. On the native tier, everything except the query runs in Rust. Each lane shows its measured CPU time."></p>
+
+With `@api.get`, every request builds the QuerySet and compiles it to SQL
+again, and the SQL is almost always the same text. That is most of the work:
+in a loop with no HTTP, on SQLite, a 10-row read took 200 µs through the ORM
+and 42 µs with the same SQL on Django's cursor
+([docs/FINDINGS.md](docs/FINDINGS.md)).
+
+With `@quickset.get`, that work happens a few times when the server starts.
+Each request then runs the recorded statement:
+
+- on the **`plan` tier**, in Python, on a connection of Django;
+- on the **`native` tier**, in Rust, with no Python for the request.
+
+quickset does this only when it can show that the response stays the same:
+the same status, the same content type and the same bytes. When it cannot,
+the route is registered as a normal Django-Bolt route, and quickset says why.
+
+## How it works
+
+<p align="center"><img src="docs/assets/how-it-works.svg" width="880" alt="Two phases. When the server starts, once for each route: check the code, run it twice with sample values, compare the SQL that Django wrote, and keep a plan. For each request: pick the case, bind the value, run the recorded SQL, and write the JSON. If a step cannot be proven safe, the route stays an ordinary Django-Bolt route."></p>
+
+Nothing parses SQL, and no Python is translated to Rust. Django writes the
+SQL, and quickset compares what it wrote.
+
+**1. Check the code.** quickset reads the source of the function. It may
+assign, return, call the Django ORM through a stock manager, and use its
+parameters. A clock, the current request, a custom manager, a branch or a loop
+is refused. The sample runs cannot detect a value that comes from one of them,
+and the recording would freeze it:
+
+```python
+Article.objects.filter(day=date.today())          # the day of the capture, for ever
+Article.objects.filter(tenant=current_tenant())   # the tenant of the capture, for every request
 ```
 
-## Three tiers
+**2. Run it twice.** quickset calls the function with two different sample
+values for each parameter, and asks Django to compile each QuerySet. This is
+`list_articles` in the test project of this repository:
+
+```text
+run 1, min_score=1
+    ... WHERE ("project_article"."published" AND "project_article"."score" >= %s) ORDER BY 1 ASC
+    %s = Int4(1)
+
+run 2, min_score=32766
+    ... WHERE ("project_article"."published" AND "project_article"."score" >= %s) ORDER BY 1 ASC
+    %s = Int4(32766)
+```
+
+**3. Compare the SQL.** The text is the same, and the placeholder holds the
+sample of `min_score` in both runs. So that is where `min_score` is bound, with
+the `Int4` wrapper that Django put around it. A placeholder with the same value
+in both runs is a constant. Anything else is a value that Django derived from
+the parameter (`icontains` wraps the text in `%`), and the route is not
+eligible. The two runs also use different time zones, so a statement that
+contains the active time zone is found and refused.
+
+**4. Keep the plan.** Django does not always write the same text for one
+QuerySet. It depends on the value:
+
+| `min_score` | What Django writes | What the plan keeps |
+| --- | --- | --- |
+| below −2,147,483,648 | `WHERE published`. The condition is dropped, because every `integer` passes. | a statement with nothing to bind |
+| −2,147,483,648 to 2,147,483,647 | `WHERE (published AND score >= %s)` | a statement that binds `min_score` |
+| above 2,147,483,647 | no query. No `integer` can pass. | "empty": answered with no query |
+
+One fixed statement would be wrong for two of the three ranges. So a plan
+holds one statement for each range, and a request picks its range first. A
+`bool` has two: `WHERE published` and `WHERE NOT published`.
+
+**For each request.** `GET /articles?min_score=5` is in the second range. On
+the `plan` tier, quickset binds 5 as Django would, runs the statement on
+Django's connection, and hands the rows to Django-Bolt, which validates and
+encodes them as before. On the `native` tier, the Rust executor does the same
+and writes the JSON as msgspec does, byte for byte.
+
+More detail, and the reason for each check: [docs/DESIGN.md](docs/DESIGN.md).
+
+## Which tier serves a route
+
+<p align="center"><img src="docs/assets/tiers.svg" width="880" alt="Four checks, in order. Does the function only build a QuerySet from its parameters? Does Django write the same SQL for every value in a range? A no to either keeps the route on the orm tier. Did you ask for the native tier? Is the route public, on PostgreSQL, with column types the executor writes? A no to either keeps the route on the plan tier. Four yeses give the native tier."></p>
 
 | Tier | What it does | Needs |
 | --- | --- | --- |
@@ -53,6 +121,18 @@ GET /search                              orm     blog.api.search
 The default is `plan`. `native` is opt-in: `Quickset(api, tier="native")`, or
 `tier="native"` on one route. `require="plan"` makes a route fail at startup
 instead of falling back.
+
+A command lists every route, its tier, and what keeps it off the next one.
+With `--fail-under plan` it fails a CI build.
+
+```text
+$ python manage.py quickset check
+GET /articles                            native  blog.api.list_articles
+GET /prices                              plan    blog.api.prices
+    not native: the column 'price' is a DecimalField, which the native executor does not read yet
+GET /search                              orm     blog.api.search
+    not plan: the query uses a value that is computed from a parameter (for example a contains lookup), which a fixed statement cannot reproduce
+```
 
 ## Measured
 
@@ -75,18 +155,6 @@ Every variant returned the same bytes. The full tables, the conditions and how
 to read them are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md). Run it yourself
 with `make bench`.
 
-## Try it
-
-Everything runs in Docker. Nothing is installed on the host, and no port is published.
-
-```bash
-make build     # once: builds the image and compiles django-bolt from source (10 to 15 minutes)
-make test      # every test: released django-bolt, its master branch, and master with reads on the event loop
-make bench     # the benchmark
-```
-
-See [docs/TESTING.md](docs/TESTING.md).
-
 ## What a route must be
 
 A route reaches the `plan` tier when:
@@ -102,6 +170,30 @@ It reaches the `native` tier when, in addition, it has no authentication or
 guards, its columns are integers, text, bools, `timestamptz`, `date` or `uuid`,
 and PostgreSQL has described every statement. The full list is in
 [docs/DESIGN.md](docs/DESIGN.md).
+
+Some common cases:
+
+| The route has | It is served by | Why |
+| --- | --- | --- |
+| `filter(day=date.today())` | `orm` | The day would be frozen at startup. Use `Now()`, which the database evaluates for each query. |
+| `filter(tenant=current_tenant())` | `orm` | Request state. Every request would get the tenant of the capture. |
+| a custom manager, `Article.published.all()` | `orm` | A manager can hide a clock or request state. |
+| `filter(title__icontains=q)` | `orm`, for now | Django derives the bound value from `q`. |
+| a slice with a parameter, `[:limit]` | `orm`, for now | Django writes the number into the SQL text. |
+| `auth=` or guards | `plan` | Django-Bolt runs no authentication for a native route. |
+| a `DecimalField` or `JSONField` column | `plan`, for now | The native executor does not write them yet. |
+
+## Try it
+
+Everything runs in Docker. Nothing is installed on the host, and no port is published.
+
+```bash
+make build     # once: builds the image and compiles django-bolt from source (10 to 15 minutes)
+make test      # every test: released django-bolt, its master branch, and master with reads on the event loop
+make bench     # the benchmark
+```
+
+See [docs/TESTING.md](docs/TESTING.md).
 
 ## Documents
 

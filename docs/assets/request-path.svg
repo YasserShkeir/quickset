@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img">
+<title>What runs for one request on each tier, and the CPU time it takes</title>
+<rect width="1200" height="900" fill="#FBFAF6"/>
+
+  <defs>
+    <polygon id="bolt" points="60,0 10,90 45,90 30,160 90,60 55,60"
+             transform="translate(186 330) rotate(-54) scale(1.72)" stroke-linejoin="round"/>
+    <mask id="around-the-bolt">
+      <rect width="512" height="512" fill="#fff"/>
+      <use href="#bolt" fill="#000" stroke="#000" stroke-width="15"/>
+    </mask>
+  </defs>
+  <g transform="translate(66 58) scale(0.125)">
+    <circle cx="236" cy="236" r="150" fill="none" stroke="#0C4B33" stroke-width="58" mask="url(#around-the-bolt)"/>
+    <use href="#bolt" fill="#F25C05"/>
+  </g>
+<text x="138.0" y="102.0" font-size="34" font-weight="700" fill="#14201B" text-anchor="start">quickset</text>
+<text x="1128.0" y="100.0" font-size="22" font-weight="400" fill="#5C6B64" text-anchor="end">one request</text>
+<line x1="72" y1="134" x2="1128" y2="134" stroke="#E4E1D8" stroke-width="2"/>
+<text x="72.0" y="190.0" font-size="44" font-weight="700" fill="#14201B" text-anchor="start">What runs for one request</text>
+<text x="72.0" y="230.0" font-size="22" font-weight="400" fill="#5C6B64" text-anchor="start">A read route that returns 10 rows. Each lane is one request, left to right.</text>
+<text x="1015.0" y="282.0" font-size="17" font-weight="700" fill="#5C6B64" text-anchor="middle">CPU for one request</text>
+<text x="958.0" y="310.0" font-size="17" font-weight="400" fill="#5C6B64" text-anchor="middle">threads</text>
+<text x="1072.0" y="310.0" font-size="17" font-weight="400" fill="#5C6B64" text-anchor="middle">event loop</text>
+<text x="72.0" y="310.0" font-size="22" font-weight="700" fill="#14201B">Django-Bolt<tspan dx="14" font-size="18" font-weight="400" fill="#5C6B64" letter-spacing="0">every request repeats all five steps</tspan></text>
+<rect x="72.0" y="332.0" width="152.0" height="96.0" rx="12" fill="#ECEEE9" stroke="#ECEEE9" stroke-width="2"/>
+<text x="86.0" y="362.0" font-size="18" font-weight="700" fill="#14201B" text-anchor="start">Read the</text>
+<text x="86.0" y="385.0" font-size="18" font-weight="700" fill="#14201B" text-anchor="start">request</text>
+<text x="86.0" y="414.0" font-size="17" font-weight="400" fill="#5C6B64" text-anchor="start">Bolt, Rust</text>
+<rect x="234.0" y="332.0" width="152.0" height="96.0" rx="12" fill="#ECEEE9" stroke="#ECEEE9" stroke-width="2"/>
+<text x="248.0" y="362.0" font-size="18" font-weight="700" fill="#14201B" text-anchor="start">Build the</text>
+<text x="248.0" y="385.0" font-size="18" font-weight="700" fill="#14201B" text-anchor="start">QuerySet</text>
+<text x="248.0" y="414.0" font-size="17" font-weight="400" fill="#5C6B64" text-anchor="start">your code</text>
+<rect x="396.0" y="332.0" width="152.0" height="96.0" rx="12" fill="#ECEEE9" stroke="#ECEEE9" stroke-width="2"/>
+<text x="410.0" y="362.0" font-size="18" font-weight="700" fill="#14201B" text-anchor="start">Compile it</text>
+<text x="410.0" y="385.0" font-size="18" font-weight="700" fill="#14201B" text-anchor="start">to SQL</text>
+<text x="410.0" y="414.0" font-size="17" font-weight="400" fill="#5C6B64" text-anchor="start">Django</text>
+<rect x="558.0" y="332.0" width="152.0" height="96.0" rx="12" fill="#FFFFFF" stroke="#A9B2AD" stroke-width="2"/>
+<text x="572.0" y="362.0" font-size="18" font-weight="700" fill="#14201B" text-anchor="start">Run the</text>
+<text x="572.0" y="385.0" font-size="18" font-weight="700" fill="#14201B" text-anchor="start">query</text>
+<text x="572.0" y="414.0" font-size="17" font-weight="400" fill="#5C6B64" text-anchor="start">PostgreSQL</text>
+<rect x="720.0" y="332.0" width="152.0" height="96.0" rx="12" fill="#ECEEE9" stroke="#ECEEE9" stroke-width="2"/>
+<text x="734.0" y="362.0" font-size="18" font-weight="700" fill="#14201B" text-anchor="start">Check rows,</text>
+<text x="734.0" y="385.0" font-size="18" font-weight="700" fill="#14201B" text-anchor="start">write JSON</text>
+<text x="734.0" y="414.0" font-size="17" font-weight="400" fill="#5C6B64" text-anchor="start">Bolt, msgspec</text>
+<text x="958.0" y="390.0" font-size="26" font-weight="700" fill="#14201B" text-anchor="middle">391 µs</text>
+<text x="1072.0" y="390.0" font-size="26" font-weight="700" fill="#14201B" text-anchor="middle">238 µs</text>
+<text x="72.0" y="482.0" font-size="22" font-weight="700" fill="#0C4B33">quickset, plan tier<tspan dx="14" font-size="18" font-weight="400" fill="#5C6B64" letter-spacing="0">your function is not called, Django compiles nothing</tspan></text>
+<rect x="72.0" y="504.0" width="152.0" height="96.0" rx="12" fill="#ECEEE9" stroke="#ECEEE9" stroke-width="2"/>
+<text x="86.0" y="534.0" font-size="18" font-weight="700" fill="#14201B" text-anchor="start">Read the</text>
+<text x="86.0" y="557.0" font-size="18" font-weight="700" fill="#14201B" text-anchor="start">request</text>
+<text x="86.0" y="586.0" font-size="17" font-weight="400" fill="#5C6B64" text-anchor="start">Bolt, Rust</text>
+<rect x="234.0" y="504.0" width="314.0" height="96.0" rx="12" fill="#DDEBE4" stroke="#0C4B33" stroke-width="2"/>
+<text x="248.0" y="534.0" font-size="18" font-weight="700" fill="#14201B" text-anchor="start">Pick the statement,</text>
+<text x="248.0" y="557.0" font-size="18" font-weight="700" fill="#14201B" text-anchor="start">bind the values</text>
+<text x="248.0" y="586.0" font-size="17" font-weight="400" fill="#5C6B64" text-anchor="start">quickset</text>
+<rect x="558.0" y="504.0" width="152.0" height="96.0" rx="12" fill="#FFFFFF" stroke="#A9B2AD" stroke-width="2"/>
+<text x="572.0" y="534.0" font-size="18" font-weight="700" fill="#14201B" text-anchor="start">Run the</text>
+<text x="572.0" y="557.0" font-size="18" font-weight="700" fill="#14201B" text-anchor="start">query</text>
+<text x="572.0" y="586.0" font-size="17" font-weight="400" fill="#5C6B64" text-anchor="start">PostgreSQL</text>
+<rect x="720.0" y="504.0" width="152.0" height="96.0" rx="12" fill="#ECEEE9" stroke="#ECEEE9" stroke-width="2"/>
+<text x="734.0" y="534.0" font-size="18" font-weight="700" fill="#14201B" text-anchor="start">Check rows,</text>
+<text x="734.0" y="557.0" font-size="18" font-weight="700" fill="#14201B" text-anchor="start">write JSON</text>
+<text x="734.0" y="586.0" font-size="17" font-weight="400" fill="#5C6B64" text-anchor="start">Bolt, msgspec</text>
+<text x="958.0" y="562.0" font-size="26" font-weight="700" fill="#0C4B33" text-anchor="middle">237 µs</text>
+<text x="1072.0" y="562.0" font-size="26" font-weight="700" fill="#0C4B33" text-anchor="middle">68 µs</text>
+<text x="72.0" y="654.0" font-size="22" font-weight="700" fill="#A63C00">quickset, native tier<tspan dx="14" font-size="18" font-weight="400" fill="#5C6B64" letter-spacing="0">no Python runs for the request</tspan></text>
+<rect x="72.0" y="676.0" width="476.0" height="96.0" rx="12" fill="#FDE7D9" stroke="#F25C05" stroke-width="2"/>
+<text x="86.0" y="706.0" font-size="18" font-weight="700" fill="#14201B" text-anchor="start">Read the request, pick the</text>
+<text x="86.0" y="729.0" font-size="18" font-weight="700" fill="#14201B" text-anchor="start">statement, bind the values</text>
+<text x="86.0" y="758.0" font-size="17" font-weight="400" fill="#5C6B64" text-anchor="start">quickset, in Rust</text>
+<rect x="558.0" y="676.0" width="152.0" height="96.0" rx="12" fill="#FFFFFF" stroke="#A9B2AD" stroke-width="2"/>
+<text x="572.0" y="706.0" font-size="18" font-weight="700" fill="#14201B" text-anchor="start">Run the</text>
+<text x="572.0" y="729.0" font-size="18" font-weight="700" fill="#14201B" text-anchor="start">query</text>
+<text x="572.0" y="758.0" font-size="17" font-weight="400" fill="#5C6B64" text-anchor="start">PostgreSQL</text>
+<rect x="720.0" y="676.0" width="152.0" height="96.0" rx="12" fill="#FDE7D9" stroke="#F25C05" stroke-width="2"/>
+<text x="734.0" y="706.0" font-size="18" font-weight="700" fill="#14201B" text-anchor="start">Write the</text>
+<text x="734.0" y="729.0" font-size="18" font-weight="700" fill="#14201B" text-anchor="start">JSON</text>
+<text x="734.0" y="758.0" font-size="17" font-weight="400" fill="#5C6B64" text-anchor="start">in Rust</text>
+<text x="1015.0" y="734.0" font-size="26" font-weight="700" fill="#F25C05" text-anchor="middle">42 µs</text>
+<text x="72.0" y="826.0" font-size="18" font-weight="400" fill="#5C6B64" text-anchor="start">Event loop: the BOLT_ASYNC_ORM_ON_LOOP setting of Django-Bolt, on its master branch.</text>
+<text x="72.0" y="852.0" font-size="18" font-weight="400" fill="#5C6B64" text-anchor="start">The server's CPU, measured 2026-12-02 with one process: docs/BENCHMARKS.md.</text>
+</svg>

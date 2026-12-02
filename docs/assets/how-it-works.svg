@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1090" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img">
+<title>How quickset works: it captures the SQL once, then serves each request from it</title>
+<rect width="1200" height="1090" fill="#FBFAF6"/>
+
+  <defs>
+    <polygon id="bolt" points="60,0 10,90 45,90 30,160 90,60 55,60"
+             transform="translate(186 330) rotate(-54) scale(1.72)" stroke-linejoin="round"/>
+    <mask id="around-the-bolt">
+      <rect width="512" height="512" fill="#fff"/>
+      <use href="#bolt" fill="#000" stroke="#000" stroke-width="15"/>
+    </mask>
+  </defs>
+  <g transform="translate(66 58) scale(0.125)">
+    <circle cx="236" cy="236" r="150" fill="none" stroke="#0C4B33" stroke-width="58" mask="url(#around-the-bolt)"/>
+    <use href="#bolt" fill="#F25C05"/>
+  </g>
+<text x="138.0" y="102.0" font-size="34" font-weight="700" fill="#14201B" text-anchor="start">quickset</text>
+<text x="1128.0" y="100.0" font-size="22" font-weight="400" fill="#5C6B64" text-anchor="end">how it works</text>
+<line x1="72" y1="134" x2="1128" y2="134" stroke="#E4E1D8" stroke-width="2"/>
+<text x="72.0" y="190.0" font-size="44" font-weight="700" fill="#14201B" text-anchor="start">Capture once, serve many times</text>
+<text x="72.0" y="230.0" font-size="22" font-weight="400" fill="#5C6B64" text-anchor="start">Django still writes the SQL. quickset compares what it wrote, and keeps it.</text>
+<defs><marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#5C6B64"/></marker></defs>
+<text x="72.0" y="292.0" font-size="17" font-weight="700" fill="#5C6B64" letter-spacing="1.5">WHEN THE SERVER STARTS<tspan dx="14" font-size="18" font-weight="400" fill="#5C6B64" letter-spacing="0">once for each route</tspan></text>
+<rect x="72.0" y="312.0" width="237.0" height="200.0" rx="12" fill="#FFFFFF" stroke="#E4E1D8" stroke-width="2"/>
+<circle cx="111.0" cy="352.0" r="17" fill="#0C4B33"/>
+<text x="111.0" y="359.0" font-size="19" font-weight="700" fill="#FFFFFF" text-anchor="middle">1</text>
+<text x="94.0" y="406.0" font-size="21" font-weight="700" fill="#14201B" text-anchor="start">Check the code</text>
+<text x="94.0" y="439.0" font-size="18" font-weight="400" fill="#5C6B64" text-anchor="start">It may only build</text>
+<text x="94.0" y="464.0" font-size="18" font-weight="400" fill="#5C6B64" text-anchor="start">a QuerySet from</text>
+<text x="94.0" y="489.0" font-size="18" font-weight="400" fill="#5C6B64" text-anchor="start">its parameters.</text>
+<rect x="345.0" y="312.0" width="237.0" height="200.0" rx="12" fill="#FFFFFF" stroke="#E4E1D8" stroke-width="2"/>
+<circle cx="384.0" cy="352.0" r="17" fill="#0C4B33"/>
+<text x="384.0" y="359.0" font-size="19" font-weight="700" fill="#FFFFFF" text-anchor="middle">2</text>
+<text x="367.0" y="406.0" font-size="21" font-weight="700" fill="#14201B" text-anchor="start">Run it twice</text>
+<text x="367.0" y="439.0" font-size="18" font-weight="400" fill="#5C6B64" text-anchor="start">With two samples</text>
+<text x="367.0" y="464.0" font-size="18" font-weight="400" fill="#5C6B64" text-anchor="start">for each parameter.</text>
+<text x="367.0" y="489.0" font-size="18" font-weight="400" fill="#5C6B64" text-anchor="start">Django writes SQL.</text>
+<line x1="315.0" y1="412.0" x2="339.0" y2="412.0" stroke="#5C6B64" stroke-width="2.5" marker-end="url(#head)"/>
+<rect x="618.0" y="312.0" width="237.0" height="200.0" rx="12" fill="#FFFFFF" stroke="#E4E1D8" stroke-width="2"/>
+<circle cx="657.0" cy="352.0" r="17" fill="#0C4B33"/>
+<text x="657.0" y="359.0" font-size="19" font-weight="700" fill="#FFFFFF" text-anchor="middle">3</text>
+<text x="640.0" y="406.0" font-size="21" font-weight="700" fill="#14201B" text-anchor="start">Compare the SQL</text>
+<text x="640.0" y="439.0" font-size="18" font-weight="400" fill="#5C6B64" text-anchor="start">Same text, and a</text>
+<text x="640.0" y="464.0" font-size="18" font-weight="400" fill="#5C6B64" text-anchor="start">placeholder that</text>
+<text x="640.0" y="489.0" font-size="18" font-weight="400" fill="#5C6B64" text-anchor="start">follows the value.</text>
+<line x1="588.0" y1="412.0" x2="612.0" y2="412.0" stroke="#5C6B64" stroke-width="2.5" marker-end="url(#head)"/>
+<rect x="891.0" y="312.0" width="237.0" height="200.0" rx="12" fill="#FFFFFF" stroke="#E4E1D8" stroke-width="2"/>
+<circle cx="930.0" cy="352.0" r="17" fill="#0C4B33"/>
+<text x="930.0" y="359.0" font-size="19" font-weight="700" fill="#FFFFFF" text-anchor="middle">4</text>
+<text x="913.0" y="406.0" font-size="21" font-weight="700" fill="#14201B" text-anchor="start">Keep the plan</text>
+<text x="913.0" y="439.0" font-size="18" font-weight="400" fill="#5C6B64" text-anchor="start">One statement for</text>
+<text x="913.0" y="464.0" font-size="18" font-weight="400" fill="#5C6B64" text-anchor="start">each range where</text>
+<text x="913.0" y="489.0" font-size="18" font-weight="400" fill="#5C6B64" text-anchor="start">the SQL differs.</text>
+<line x1="861.0" y1="412.0" x2="885.0" y2="412.0" stroke="#5C6B64" stroke-width="2.5" marker-end="url(#head)"/>
+<rect x="72.0" y="548.0" width="1056.0" height="204.0" rx="12" fill="#FFFFFF" stroke="#E4E1D8" stroke-width="2"/>
+<text x="96.0" y="592.0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="18" font-weight="400" fill="#14201B">Article.objects.filter(published=True, score__gte=min_score).order_by("id")</text>
+<line x1="96" y1="614" x2="1104" y2="614" stroke="#E4E1D8" stroke-width="2"/>
+<text x="96.0" y="652.0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="18" font-weight="400" fill="#5C6B64">run 1</text>
+<text x="176.0" y="652.0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="18" font-weight="400" fill="#5C6B64">min_score = 1</text>
+<text x="384.0" y="652.0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="18" font-weight="400" fill="#5C6B64">… WHERE (published AND score &gt;= %s)</text>
+<text x="796.0" y="652.0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="18" font-weight="400" fill="#5C6B64">%s = 1</text>
+<text x="96.0" y="688.0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="18" font-weight="400" fill="#5C6B64">run 2</text>
+<text x="176.0" y="688.0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="18" font-weight="400" fill="#5C6B64">min_score = 32766</text>
+<text x="384.0" y="688.0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="18" font-weight="400" fill="#5C6B64">… WHERE (published AND score &gt;= %s)</text>
+<text x="796.0" y="688.0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="18" font-weight="400" fill="#5C6B64">%s = 32766</text>
+<text x="96.0" y="724.0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="18" font-weight="700" fill="#0C4B33">plan</text>
+<text x="176.0" y="724.0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="18" font-weight="700" fill="#0C4B33">kept for requests</text>
+<text x="384.0" y="724.0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="18" font-weight="700" fill="#0C4B33">… WHERE (published AND score &gt;= %s)</text>
+<text x="796.0" y="724.0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="18" font-weight="700" fill="#0C4B33">%s = min_score</text>
+<rect x="72.0" y="780.0" width="1056.0" height="62.0" rx="12" fill="none" stroke="#A9B2AD" stroke-width="2" stroke-dasharray="7 6"/>
+<text x="600.0" y="818.0" font-size="18" font-weight="400" fill="#5C6B64" text-anchor="middle">Not provable? The route stays an ordinary Django-Bolt route, and quickset check says why.</text>
+<text x="72.0" y="890.0" font-size="17" font-weight="700" fill="#5C6B64" letter-spacing="1.5">FOR EACH REQUEST<tspan dx="14" font-size="18" font-weight="400" fill="#5C6B64" letter-spacing="0">for example GET /articles?min_score=5</tspan></text>
+<rect x="72.0" y="910.0" width="237.0" height="130.0" rx="12" fill="#FFFFFF" stroke="#E4E1D8" stroke-width="2"/>
+<text x="94.0" y="956.0" font-size="21" font-weight="700" fill="#14201B" text-anchor="start">Pick the case</text>
+<text x="94.0" y="989.0" font-size="18" font-weight="400" fill="#5C6B64" text-anchor="start">5 is inside the</text>
+<text x="94.0" y="1014.0" font-size="18" font-weight="400" fill="#5C6B64" text-anchor="start">column's range.</text>
+<rect x="345.0" y="910.0" width="237.0" height="130.0" rx="12" fill="#FFFFFF" stroke="#E4E1D8" stroke-width="2"/>
+<text x="367.0" y="956.0" font-size="21" font-weight="700" fill="#14201B" text-anchor="start">Bind the value</text>
+<text x="367.0" y="989.0" font-size="18" font-weight="400" fill="#5C6B64" text-anchor="start">The placeholder</text>
+<text x="367.0" y="1014.0" font-size="18" font-weight="400" fill="#5C6B64" text-anchor="start">gets 5.</text>
+<line x1="315.0" y1="975.0" x2="339.0" y2="975.0" stroke="#5C6B64" stroke-width="2.5" marker-end="url(#head)"/>
+<rect x="618.0" y="910.0" width="237.0" height="130.0" rx="12" fill="#FFFFFF" stroke="#E4E1D8" stroke-width="2"/>
+<text x="640.0" y="956.0" font-size="21" font-weight="700" fill="#14201B" text-anchor="start">Run the SQL</text>
+<text x="640.0" y="989.0" font-size="18" font-weight="400" fill="#5C6B64" text-anchor="start">In Python, or</text>
+<text x="640.0" y="1014.0" font-size="18" font-weight="400" fill="#5C6B64" text-anchor="start">from Rust.</text>
+<line x1="588.0" y1="975.0" x2="612.0" y2="975.0" stroke="#5C6B64" stroke-width="2.5" marker-end="url(#head)"/>
+<rect x="891.0" y="910.0" width="237.0" height="130.0" rx="12" fill="#FFFFFF" stroke="#E4E1D8" stroke-width="2"/>
+<text x="913.0" y="956.0" font-size="21" font-weight="700" fill="#14201B" text-anchor="start">Write the JSON</text>
+<text x="913.0" y="989.0" font-size="18" font-weight="400" fill="#5C6B64" text-anchor="start">The same bytes</text>
+<text x="913.0" y="1014.0" font-size="18" font-weight="400" fill="#5C6B64" text-anchor="start">as before.</text>
+<line x1="861.0" y1="975.0" x2="885.0" y2="975.0" stroke="#5C6B64" stroke-width="2.5" marker-end="url(#head)"/>
+</svg>

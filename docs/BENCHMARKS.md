@@ -1,8 +1,10 @@
 # Benchmarks
 
 `make bench` runs `bench/run.py` in the dev container. It writes
-`bench/results/latest.json` and `bench/results/latest.md`, and
-`python bench/chart.py` draws the charts in `docs/assets/` from the JSON file.
+`bench/results/latest.json` and `bench/results/latest.md`. Then `make figures`
+draws the charts (`bench/chart.py`) and the diagrams of the README
+(`bench/diagrams.py`) in `docs/assets/`. Every figure in them comes from the
+JSON file.
 The tables below are a copy of `latest.md`.
 
 ## What is compared

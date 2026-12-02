@@ -4,7 +4,7 @@ COMPOSE := docker compose
 RUN := $(COMPOSE) run --rm dev scripts/in-container
 
 .DEFAULT_GOAL := help
-.PHONY: help build test test-released test-master test-master-loop bench lint format shell clean
+.PHONY: help build test test-released test-master test-master-loop bench figures lint format shell clean
 
 help: ## Show this list
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-15s %s\n", $$1, $$2}'
@@ -23,9 +23,13 @@ test-master: ## Tests against django-bolt master (every tier, with the native ex
 test-master-loop: ## The same, with Django-Bolt reading on its event loop (BOLT_ASYNC_ORM_ON_LOOP)
 	$(COMPOSE) run --rm -e QUICKSET_TEST_ON_LOOP=1 dev scripts/in-container master pytest $(ARGS)
 
-bench: ## Run the benchmark (about 12 minutes) and draw the charts
+bench: ## Run the benchmark (about 12 minutes) and draw the figures
 	$(COMPOSE) -f compose.yaml -f compose.bench.yaml run --rm dev scripts/in-container master python bench/run.py $(ARGS)
+	$(MAKE) figures
+
+figures: ## Draw the charts and the diagrams of the README again, from the last benchmark
 	$(RUN) released python bench/chart.py
+	$(RUN) released python bench/diagrams.py
 
 lint: ## Lint, check the format and the types, in Python and in Rust
 	$(RUN) released sh -c "ruff check . && ruff format --check . && mypy"

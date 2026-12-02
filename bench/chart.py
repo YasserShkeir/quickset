@@ -93,6 +93,30 @@ def text(
     )
 
 
+def rule(y: int) -> str:
+    """Return a ruled line across the sheet."""
+    return f'<line x1="{MARGIN}" y1="{y}" x2="{WIDTH - MARGIN}" y2="{y}" stroke="{RULE}" stroke-width="2"/>'
+
+
+def sheet(title: str, label: str, heading: str, note: str, *, height: int = HEIGHT) -> list[str]:
+    """Return the top of a figure: the paper, the mark and the name, a label, a heading and a note.
+
+    The diagrams of bench/diagrams.py start with it too, so every figure of the
+    README looks like one set.
+    """
+    return [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDTH} {height}" font-family="{FONT}" role="img">',
+        f"<title>{escape(title)}</title>",
+        f'<rect width="{WIDTH}" height="{height}" fill="{PAPER}"/>',
+        LOGO,
+        text(MARGIN + 66, MARGIN + 30, "quickset", size=34, weight=700),
+        text(WIDTH - MARGIN, MARGIN + 28, label, size=22, fill=MUTED, anchor="end"),
+        rule(MARGIN + 62),
+        text(MARGIN, 190, heading, size=44, weight=700),
+        text(MARGIN, 230, note, size=22, fill=MUTED),
+    ]
+
+
 def chart(results: dict, workload: str, metric: Metric) -> str:
     """Return one chart: a bar for each variant, for one workload and one metric."""
     measured = {m["variant"]: m[metric.key] for m in results["measurements"] if m["workload"] == workload}
@@ -100,24 +124,12 @@ def chart(results: dict, workload: str, metric: Metric) -> str:
     longest = max(measured.values())
     bar_space = WIDTH - 2 * MARGIN - LABEL_WIDTH - 170
 
-    parts = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDTH} {HEIGHT}" font-family="{FONT}" role="img">',
-        f"<title>{escape(metric.heading)}: {escape(WORKLOAD_TITLES[workload])}</title>",
-        f'<rect width="{WIDTH}" height="{HEIGHT}" fill="{PAPER}"/>',
-        LOGO,
-        text(MARGIN + 66, MARGIN + 30, "quickset", size=34, weight=700),
-        text(
-            WIDTH - MARGIN,
-            MARGIN + 28,
-            f"benchmark · {conditions['date'][:10]}",
-            size=22,
-            fill=MUTED,
-            anchor="end",
-        ),
-        f'<line x1="{MARGIN}" y1="{MARGIN + 62}" x2="{WIDTH - MARGIN}" y2="{MARGIN + 62}" stroke="{RULE}" stroke-width="2"/>',
-        text(MARGIN, 190, metric.heading, size=44, weight=700),
-        text(MARGIN, 230, f"{WORKLOAD_TITLES[workload]}. {metric.note}", size=22, fill=MUTED),
-    ]
+    parts = sheet(
+        f"{metric.heading}: {WORKLOAD_TITLES[workload]}",
+        f"benchmark · {conditions['date'][:10]}",
+        metric.heading,
+        f"{WORKLOAD_TITLES[workload]}. {metric.note}",
+    )
     for row, (variant, label, colour) in enumerate(VARIANTS):
         value = measured[variant]
         y = FIRST_BAR_Y + row * (BAR_HEIGHT + BAR_GAP)
@@ -131,7 +143,7 @@ def chart(results: dict, workload: str, metric: Metric) -> str:
         ]
     footer_y = HEIGHT - MARGIN + 8
     parts += [
-        f'<line x1="{MARGIN}" y1="{footer_y - 62}" x2="{WIDTH - MARGIN}" y2="{footer_y - 62}" stroke="{RULE}" stroke-width="2"/>',
+        rule(footer_y - 62),
         text(
             MARGIN,
             footer_y - 26,
@@ -174,7 +186,7 @@ def card(results: dict) -> str:
         mark,
         text(MARGIN + 176, MARGIN + 78, "quickset", size=84, weight=700),
         text(MARGIN + 180, MARGIN + 124, "Django read routes, served from recorded SQL", size=27, fill=MUTED),
-        f'<line x1="{MARGIN}" y1="300" x2="{WIDTH - MARGIN}" y2="300" stroke="{RULE}" stroke-width="2"/>',
+        rule(300),
         text(
             MARGIN,
             356,
@@ -194,7 +206,7 @@ def card(results: dict) -> str:
             f'<rect x="{x:.1f}" y="542" width="{bar:.1f}" height="18" rx="5" fill="{colour if weight == 600 else GREY}"/>',
         ]
     parts += [
-        f'<line x1="{MARGIN}" y1="{footer_y - 62}" x2="{WIDTH - MARGIN}" y2="{footer_y - 62}" stroke="{RULE}" stroke-width="2"/>',
+        rule(footer_y - 62),
         text(
             MARGIN,
             footer_y - 26,

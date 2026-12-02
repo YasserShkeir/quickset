@@ -7,6 +7,7 @@ Nothing is published on a host port.
 make build           # once: builds the image, and compiles django-bolt from source (10 to 15 minutes)
 make test            # every test, in all three runs (see below)
 make bench           # the benchmark and its charts; about 15 minutes
+make figures         # draw the charts and the README's diagrams again, with no new benchmark
 make lint            # ruff, the format check and mypy
 make shell           # a shell in the container
 make clean           # remove the containers, the volumes and the image
