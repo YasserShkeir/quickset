@@ -73,16 +73,30 @@ def check_native_route_allowed(
             "bolt-internals", f"cannot read the route settings of this django-bolt: {exc}"
         ) from exc
     # Bolt compiles what its Rust layer does before a handler: authentication,
-    # guards, and the CORS and rate limit of the route. None means nothing.
+    # guards, and the CORS and rate limit of the route.
     compiled = compile_middleware_meta(
         fn, "GET", path, [], guards=options.get("guards"), auth=options.get("auth")
     )
-    if compiled is not None:
+    if not _lets_every_request_through(compiled):
         raise NotEligible(
             "auth-or-guards",
             "the route has authentication or guards (its own, or from the Django-Bolt settings); "
             "Django-Bolt does not run them for a native route",
         )
+
+
+def _lets_every_request_through(compiled: Any) -> bool:
+    """Return whether the compiled settings of a route check nothing.
+
+    That is no settings at all, or only the `AllowAny` guard, which is the
+    default of Django-Bolt. Any other key is refused, also one that a later
+    version of Django-Bolt adds.
+    """
+    if compiled is None:
+        return True
+    if not isinstance(compiled, dict) or set(compiled) - {"method", "path", "guards"}:
+        return False
+    return all(guard == {"type": "allow_any"} for guard in compiled.get("guards", ()))
 
 
 def _internal(api: Any, name: str) -> Any:

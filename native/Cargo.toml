@@ -1,0 +1,37 @@
+[package]
+name = "quickset-native"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT"
+description = "The native executor of quickset: runs a captured statement and writes the JSON, with no Python."
+publish = false
+
+[lib]
+name = "quickset_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+# The C ABI of Django-Bolt native routes. It is not on crates.io yet, so it is
+# taken from the same commit of django-bolt that docker/Dockerfile builds.
+bolt-native-abi = { git = "https://github.com/dj-bolt/django-bolt", rev = "f42ed9e45250bf4de31aa117683aed0558c3991e" }
+bytes = "1"
+deadpool-postgres = "0.14"
+futures-util = { version = "0.3", default-features = false }
+itoa = "1"
+pyo3 = { version = "0.30", features = ["abi3-py312"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "time"] }
+tokio-postgres = "0.7"
+
+[features]
+extension-module = ["pyo3/extension-module"]
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+opt-level = 3
+strip = true
+# Not "abort": a panic in a handler must become a 500, not stop the server.
+panic = "unwind"

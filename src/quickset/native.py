@@ -83,6 +83,9 @@ _COLUMN_KIND = {
 _IGNORED_DB_PARAMS = frozenset({"client_encoding", "context", "prepare_threshold", "cursor_factory"})
 _PASSED_DB_PARAMS = frozenset({"dbname", "user", "password", "host", "port", "options", "application_name"})
 
+# Packages whose connection_created receivers are known to set no session state.
+_TRUSTED_RECEIVER_PACKAGES = frozenset({"django", "django_bolt"})
+
 # Bolt's default for DJANGO_BOLT_MAX_PARAM_LENGTH, and its bound on the digits of an int.
 _DEFAULT_MAX_PARAM_LENGTH = 8192
 _MAX_INT_DIGITS = 4300
@@ -242,7 +245,8 @@ def _check_connection_receivers() -> None:
 
     A ``connection_created`` receiver can set session state, such as a search
     path or a role. The connections of the executor would not get it. The
-    receivers of Django itself only register type adapters in psycopg.
+    receivers of Django and of Django-Bolt set no session state: they register
+    type adapters in psycopg, and count the connections.
     """
     if conf.get("NATIVE_ALLOW_CONNECTION_RECEIVERS"):
         return
@@ -257,7 +261,7 @@ def _check_connection_receivers() -> None:
         raise NotEligible("db-receivers", f"cannot read the connection_created receivers: {exc}") from exc
     for receiver in receivers:
         module = getattr(receiver, "__module__", "") or ""
-        if not (module == "django" or module.startswith("django.")):
+        if module.partition(".")[0] not in _TRUSTED_RECEIVER_PACKAGES:
             raise NotEligible(
                 "db-receivers",
                 f"the connection_created receiver {module}.{getattr(receiver, '__qualname__', receiver)} can change "
