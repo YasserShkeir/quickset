@@ -52,7 +52,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - name: Install Rust ${{ env.RUST_VERSION }}
+      - name: Install the Rust toolchain
         run: |
           rustup toolchain install "${RUST_VERSION}" --profile minimal --component rustfmt,clippy
           rustup default "${RUST_VERSION}"
@@ -121,7 +121,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - name: Install Rust ${{ env.RUST_VERSION }}
+      - name: Install the Rust toolchain
         run: |
           rustup toolchain install "${RUST_VERSION}" --profile minimal
           rustup default "${RUST_VERSION}"
