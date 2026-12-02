@@ -134,6 +134,11 @@ def how_it_ran(results: dict) -> tuple[str, str]:
     )
 
 
+def on_master(results: dict) -> bool:
+    """Return whether the run was made on the master branch of Django-Bolt, and not on a release."""
+    return "(master)" in results["conditions"]["django-bolt"]
+
+
 def chart(results: dict, workload: str, metric: Metric) -> str:
     """Return one chart: a bar for each variant, for one workload and one metric."""
     measured = {m["variant"]: m[metric.key] for m in results["measurements"] if m["workload"] == workload}
@@ -144,7 +149,7 @@ def chart(results: dict, workload: str, metric: Metric) -> str:
 
     parts = sheet(
         f"{metric.heading}: {WORKLOAD_TITLES[workload]}",
-        f"benchmark · {conditions['date'][:10]}",
+        f"benchmark · {conditions['date'][:10]}" + (" · Django-Bolt master" if on_master(results) else ""),
         metric.heading,
         f"{WORKLOAD_TITLES[workload]}. {metric.note}",
     )
@@ -201,16 +206,20 @@ def card(results: dict) -> str:
             fill=MUTED,
         ),
     ]
-    # Under each figure, a bar of its size next to the largest one.
+    # Under each figure: what it needs, and a bar of its size next to the largest one.
     longest = max(measured[variant] for variant, _, _, _ in figures)
+    needs_master = on_master(results)
     for position, (variant, label, colour, weight) in enumerate(figures):
         x = MARGIN + position * column
         bar = max(8.0, (column - 48) * measured[variant] / longest)
+        ours = weight == 600
         parts += [
-            text(x, 470, f"{measured[variant]:,.0f}", size=92, weight=700, fill=colour),
-            text(x, 514, label, size=25, weight=weight, fill=INK if weight == 600 else MUTED),
-            f'<rect x="{x:.1f}" y="542" width="{bar:.1f}" height="18" rx="5" fill="{colour if weight == 600 else GREY}"/>',
+            text(x, 462, f"{measured[variant]:,.0f}", size=92, weight=700, fill=colour),
+            text(x, 504, label, size=25, weight=weight, fill=INK if ours else MUTED),
+            f'<rect x="{x:.1f}" y="562" width="{bar:.1f}" height="18" rx="5" fill="{colour if ours else GREY}"/>',
         ]
+        if ours and needs_master:
+            parts.append(text(x, 534, "on Django-Bolt's master branch", size=20, fill=MUTED))
     parts += [
         rule(footer_y - 62),
         text(
@@ -224,8 +233,8 @@ def card(results: dict) -> str:
         text(
             MARGIN,
             footer_y,
-            "Python tier: on Django-Bolt's event loop (master branch). "
-            f"Django-Bolt alone with it: {measured['bolt-loop']:,.0f}.",
+            "The Python tier reads on Django-Bolt's event loop. "
+            f"Django-Bolt alone with that setting: {measured['bolt-loop']:,.0f}.",
             size=19,
             fill=MUTED,
         ),

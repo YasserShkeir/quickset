@@ -15,7 +15,7 @@
     <use href="#bolt" fill="#F25C05"/>
   </g>
 <text x="138.0" y="102.0" font-size="34" font-weight="700" fill="#14201B" text-anchor="start">quickset</text>
-<text x="1128.0" y="100.0" font-size="22" font-weight="400" fill="#5C6B64" text-anchor="end">benchmark · 2026-12-02</text>
+<text x="1128.0" y="100.0" font-size="22" font-weight="400" fill="#5C6B64" text-anchor="end">benchmark · 2026-12-02 · Django-Bolt master</text>
 <line x1="72" y1="134" x2="1128" y2="134" stroke="#E4E1D8" stroke-width="2"/>
 <text x="72.0" y="190.0" font-size="44" font-weight="700" fill="#14201B" text-anchor="start">Requests per second</text>
 <text x="72.0" y="230.0" font-size="22" font-weight="400" fill="#5C6B64" text-anchor="start">100 rows from PostgreSQL. Higher is better.</text>

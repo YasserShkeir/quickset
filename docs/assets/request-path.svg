@@ -78,6 +78,6 @@
 <text x="734.0" y="729.0" font-size="18" font-weight="700" fill="#14201B" text-anchor="start">JSON</text>
 <text x="734.0" y="758.0" font-size="17" font-weight="400" fill="#5C6B64" text-anchor="start">in Rust</text>
 <text x="1015.0" y="734.0" font-size="26" font-weight="700" fill="#F25C05" text-anchor="middle">42 µs</text>
-<text x="72.0" y="826.0" font-size="18" font-weight="400" fill="#5C6B64" text-anchor="start">Event loop: the BOLT_ASYNC_ORM_ON_LOOP setting of Django-Bolt, on its master branch.</text>
+<text x="72.0" y="826.0" font-size="18" font-weight="400" fill="#5C6B64" text-anchor="start">Event-loop reads (BOLT_ASYNC_ORM_ON_LOOP) and the native tier need Django-Bolt's master branch.</text>
 <text x="72.0" y="852.0" font-size="18" font-weight="400" fill="#5C6B64" text-anchor="start">The server's CPU, measured 2026-12-02 with one process: docs/BENCHMARKS.md.</text>
 </svg>
