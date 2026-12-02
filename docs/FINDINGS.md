@@ -1,0 +1,68 @@
+# Findings
+
+The facts that quickset rests on, with where each one comes from.
+Checked on 2026-12-02 against the source of Django-Bolt at commit `f42ed9e`
+(master, 2026-11-29) and release 0.13.0, Django 6.1.4, psycopg 3.3.9 and msgspec 0.23.0.
+
+## Django-Bolt
+
+| Fact | Source |
+| --- | --- |
+| The repository moved to `github.com/dj-bolt/django-bolt`. MIT licence. | GitHub |
+| "Only the handler and serialization steps run Python." | `docs/src/architecture.md` |
+| **Native routes are on master only**, since 2026-11-08 (PR #415). Release 0.13.0 (2026-10-24) does not have them. `bolt-native-abi` is not on crates.io. | `CHANGELOG.md` "Unreleased", the `v0.13.0` tag, crates.io |
+| Native routes were proposed and written by a contributor, David Burke (GlitchTip), for a hand-written Rust handler with raw SQL. | Issue #407, PR #415 |
+| A native route gets no authentication, guards, rate limits, Python middleware, parameter validation, access log or OpenAPI entry. | `docs/src/topics/native-routes.md` |
+| The maintainer wrote that Rust reaching the same database with "some sense of models" would be a "cool feature as an optional part". | Issue #407, 2026-10-11 |
+| `BOLT_ASYNC_ORM_ON_LOOP` (master, PR #974, 2026-11-29): Rust sends the query, but Django still builds the SQL and the rows for each request. | `CHANGELOG.md`, `src/pg.rs` |
+| For `list[Struct]`, Bolt reads a returned QuerySet with `.values(*fields)`, keys each row by the wire name, validates with `msgspec.convert` and encodes with msgspec. | `python/django_bolt/_kwargs/extractors.py`, `serialization.py` |
+| Bolt reads the **source** of a handler to decide whether it blocks. A `connections[...].cursor()` call marks it as blocking, so it runs on the ORM thread pool. | `python/django_bolt/analysis.py` |
+| With no settings, a route still has one guard, `AllowAny`. | `compile_middleware_meta`, measured |
+| Django-Bolt registers a `connection_created` receiver of its own. | `django_bolt.concurrency`, measured |
+| Bolt leaves out an optional parameter that the request does not have: the handler's own default applies. | measured |
+
+### What differs between release 0.13.0 and master
+
+Found by running the same tests on both.
+
+- **A renamed Struct field.** For a QuerySet with a Struct that has
+  `rename="camel"`, 0.13.0 answers 500 (`Object missing required field`).
+  Master returns the rows.
+- **An `int` beyond 64 bits.** 0.13.0 answers 422. Master accepts it, as Python does.
+- **The text of a 422.** `invalid digit found in string` on 0.13.0,
+  `expected a whole number such as 42 or -7` on master.
+- **Two invalid values in one request.** Bolt reports one of them, and which one
+  changes between processes, on both versions.
+
+## Django
+
+| Fact | Why it matters |
+| --- | --- |
+| For a 10-row read, about 80% of the time is Django building the SQL again. Measured on SQLite, in a loop with no HTTP: 200 µs with the ORM, 42 µs with the same SQL on Django's cursor, 26 µs for the query alone. | This is the cost that the plan tier removes. |
+| `filter(flag=True)` compiles to `WHERE flag`, and `False` to `WHERE NOT flag`. | A bool parameter changes the SQL text, so it needs one statement for each value. |
+| An `int` outside the range of its column raises `EmptyResultSet` or `FullResultSet` in the lookup: Django sends no query, or drops the condition. | An int parameter needs one statement for each range. |
+| With psycopg 3, Django binds an int for an integer column as `Int2`, `Int4` or `Int8`. | The plan must bind the same wrapper. |
+| Django writes a slice (`[:n]`) into the SQL text, not into the parameters. | A slice with a parameter cannot be captured as one statement. |
+| A `__date` lookup on a datetime puts the name of the active time zone into the parameters. | Such a statement depends on state outside the request parameters. |
+| An integer expression such as `Count()` has the converter `int(value)`. A `JSONField` has `from_db_value`. On PostgreSQL the backend itself adds none. | The plan tier applies the converters of the field or the expression. |
+| pytest-django creates the test database only for tests with the `django_db` marker. | The test session creates it itself (`tests/conftest.py`). |
+
+## msgspec
+
+Measured, and then checked with property tests against the Rust writers.
+
+- A string escapes only `"`, `\` and the characters below U+0020: `\b`, `\t`,
+  `\n`, `\f`, `\r`, and `\u00XX` in lower case for the others. `/`, DEL and
+  every non-ASCII character are copied.
+- A UTC datetime is `YYYY-MM-DDTHH:MM:SS`, then `.ffffff` (always six digits)
+  when the microseconds are not zero, then `Z`.
+- A year has four digits, with zeros in front.
+- A UUID is lower case, with hyphens.
+
+## Other work in the same space
+
+- **django-vpg** (GlitchTip): a Rust PostgreSQL driver and Django database
+  backend, with one connection pool that Python and Rust can both use.
+- No public project captures a QuerySet's SQL to serve it from a native route.
+  Checked on 2026-12-02 in the open pull requests, the branches, the issues and
+  the discussions of Django-Bolt. The maintainer's roadmap board could not be read.

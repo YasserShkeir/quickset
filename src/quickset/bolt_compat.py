@@ -10,11 +10,12 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from django.conf import settings
 from django_bolt.exceptions import NotFound
 
 from .errors import NotEligible
 
-__all__ = ["NotFound", "check_native_route_allowed", "has_native_routes"]
+__all__ = ["NotFound", "check_native_route_allowed", "has_native_routes", "load_project_apis", "loop_reader"]
 
 # Route options that only change the OpenAPI document or the reverse name.
 # A native route has neither, so they do not change its responses.
@@ -104,3 +105,42 @@ def _internal(api: Any, name: str) -> Any:
     if value is _MISSING:
         raise NotEligible("bolt-internals", f"this django-bolt has no BoltAPI.{name}, which quickset reads")
     return value
+
+
+def load_project_apis() -> None:
+    """Import the API modules of the project, as `runbolt` does before it serves.
+
+    Importing them declares the routes. `runbolt` finds the modules from the
+    ``BOLT_API`` setting, the project package and the installed apps.
+    """
+    from django_bolt.management.commands.runbolt import Command
+
+    Command().autodiscover_apis()
+
+
+def loop_reader() -> Any:
+    """Return how to read on the event loop of Django-Bolt, or None.
+
+    With the setting ``BOLT_ASYNC_ORM_ON_LOOP``, Django-Bolt sends a read from
+    Rust on a connection of its event loop, and no thread waits for the
+    database. It runs its own fixed statements this way (the user of a
+    request), through ``async_orm.fetch``. The plan tier uses the same
+    function. The setting and the function are on the master branch of
+    Django-Bolt only.
+    """
+    if not getattr(settings, "BOLT_ASYNC_ORM_ON_LOOP", False):
+        return None
+    try:
+        from django_bolt import async_orm
+        from django_bolt.concurrency import sync_to_thread
+    except ImportError:
+        return None
+    if not callable(getattr(async_orm, "fetch", None)):
+        return None
+
+    async def read_on_loop(alias: str, sql: str, args: Any) -> Any:
+        # Django-Bolt turns the setting on when a server starts, so the flag is
+        # read for each request, as Django-Bolt reads it.
+        return await async_orm.fetch(alias, sql, args) if async_orm.enabled else None
+
+    return read_on_loop, sync_to_thread

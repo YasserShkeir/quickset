@@ -1,0 +1,165 @@
+"""Draw the benchmark results as SVG charts.
+
+    python bench/chart.py            reads bench/results/latest.json, writes docs/assets/benchmark-*.svg
+
+Every number in a chart comes from the results file. Nothing is typed by hand.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from xml.sax.saxutils import escape
+
+ROOT = Path(__file__).resolve().parent.parent
+RESULTS = ROOT / "bench" / "results" / "latest.json"
+ASSETS = ROOT / "docs" / "assets"
+
+WIDTH, HEIGHT = 1200, 760
+MARGIN = 72
+LABEL_WIDTH = 330
+BAR_HEIGHT = 50
+BAR_GAP = 26
+FIRST_BAR_Y = 266
+
+INK = "#14201B"
+MUTED = "#5C6B64"
+RULE = "#E4E1D8"
+PAPER = "#FBFAF6"
+GREEN = "#0C4B33"
+ORANGE = "#F25C05"
+GREY = "#A9B2AD"
+FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif"
+
+# The mark of docs/assets/logo.svg, drawn in a 512 by 512 box.
+LOGO = f"""
+  <defs>
+    <polygon id="bolt" points="60,0 10,90 45,90 30,160 90,60 55,60"
+             transform="translate(186 330) rotate(-54) scale(1.72)" stroke-linejoin="round"/>
+    <mask id="around-the-bolt">
+      <rect width="512" height="512" fill="#fff"/>
+      <use href="#bolt" fill="#000" stroke="#000" stroke-width="15"/>
+    </mask>
+  </defs>
+  <g transform="translate({MARGIN - 6} {MARGIN - 14}) scale(0.125)">
+    <circle cx="236" cy="236" r="150" fill="none" stroke="{GREEN}" stroke-width="58" mask="url(#around-the-bolt)"/>
+    <use href="#bolt" fill="{ORANGE}"/>
+  </g>"""
+
+# The order and the colour of the bars. The two baselines are grey.
+VARIANTS = (
+    ("bolt", "Django-Bolt", GREY),
+    ("bolt-loop", "Django-Bolt, reads on its loop", GREY),
+    ("plan", "quickset, plan tier", GREEN),
+    ("plan-loop", "quickset, plan tier, on the loop", GREEN),
+    ("native", "quickset, native tier", ORANGE),
+)
+
+WORKLOAD_TITLES = {
+    "list": "10 rows from PostgreSQL, filtered and ordered",
+    "page": "100 rows from PostgreSQL",
+    "detail": "1 row by primary key",
+}
+
+
+@dataclass(frozen=True)
+class Metric:
+    key: str
+    file_name: str
+    heading: str
+    unit: str
+    note: str
+
+
+METRICS = (
+    Metric("requests_per_second", "throughput", "Requests per second", "", "Higher is better."),
+    Metric(
+        "cpu_us_per_request",
+        "cpu",
+        "Server CPU for each request",
+        " µs",
+        "Lower is better. CPU time of the server process; the database is not counted.",
+    ),
+)
+
+
+def text(
+    x: float, y: float, content: str, *, size: int, weight: int = 400, fill: str = INK, anchor: str = "start"
+) -> str:
+    return (
+        f'<text x="{x:.1f}" y="{y:.1f}" font-size="{size}" font-weight="{weight}" fill="{fill}" '
+        f'text-anchor="{anchor}">{escape(content)}</text>'
+    )
+
+
+def chart(results: dict, workload: str, metric: Metric) -> str:
+    """Return one chart: a bar for each variant, for one workload and one metric."""
+    measured = {m["variant"]: m[metric.key] for m in results["measurements"] if m["workload"] == workload}
+    conditions = results["conditions"]
+    longest = max(measured.values())
+    bar_space = WIDTH - 2 * MARGIN - LABEL_WIDTH - 170
+
+    parts = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDTH} {HEIGHT}" font-family="{FONT}" role="img">',
+        f"<title>{escape(metric.heading)}: {escape(WORKLOAD_TITLES[workload])}</title>",
+        f'<rect width="{WIDTH}" height="{HEIGHT}" fill="{PAPER}"/>',
+        LOGO,
+        text(MARGIN + 66, MARGIN + 30, "quickset", size=34, weight=700),
+        text(
+            WIDTH - MARGIN,
+            MARGIN + 28,
+            f"benchmark · {conditions['date'][:10]}",
+            size=22,
+            fill=MUTED,
+            anchor="end",
+        ),
+        f'<line x1="{MARGIN}" y1="{MARGIN + 62}" x2="{WIDTH - MARGIN}" y2="{MARGIN + 62}" stroke="{RULE}" stroke-width="2"/>',
+        text(MARGIN, 190, metric.heading, size=44, weight=700),
+        text(MARGIN, 230, f"{WORKLOAD_TITLES[workload]}. {metric.note}", size=22, fill=MUTED),
+    ]
+    for row, (variant, label, colour) in enumerate(VARIANTS):
+        value = measured[variant]
+        y = FIRST_BAR_Y + row * (BAR_HEIGHT + BAR_GAP)
+        width = max(6.0, bar_space * value / longest)
+        bar_x = MARGIN + LABEL_WIDTH
+        baseline = y + BAR_HEIGHT / 2 + 9
+        parts += [
+            text(MARGIN, baseline, label, size=24, weight=600 if colour != GREY else 400),
+            f'<rect x="{bar_x}" y="{y}" width="{width:.1f}" height="{BAR_HEIGHT}" rx="6" fill="{colour}"/>',
+            text(bar_x + width + 16, baseline + 1, f"{value:,.0f}{metric.unit}", size=28, weight=700),
+        ]
+    footer_y = HEIGHT - MARGIN + 8
+    parts += [
+        f'<line x1="{MARGIN}" y1="{footer_y - 62}" x2="{WIDTH - MARGIN}" y2="{footer_y - 62}" stroke="{RULE}" stroke-width="2"/>',
+        text(
+            MARGIN,
+            footer_y - 26,
+            "One server process, PostgreSQL 17 in a second container, wrk with 64 connections.",
+            size=19,
+            fill=MUTED,
+        ),
+        text(
+            MARGIN,
+            footer_y,
+            "Docker on one Apple-silicon laptop. Median of 3 runs of 8 seconds. Same bytes from every variant.",
+            size=19,
+            fill=MUTED,
+        ),
+        "</svg>",
+    ]
+    return "\n".join(parts) + "\n"
+
+
+def main() -> None:
+    results = json.loads(RESULTS.read_text())
+    ASSETS.mkdir(parents=True, exist_ok=True)
+    for workload in WORKLOAD_TITLES:
+        for metric in METRICS:
+            target = ASSETS / f"benchmark-{workload}-{metric.file_name}.svg"
+            target.write_text(chart(results, workload, metric))
+            print(f"wrote {target.relative_to(ROOT)}")
+
+
+if __name__ == "__main__":
+    main()

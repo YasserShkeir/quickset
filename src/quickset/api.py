@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from . import conf, native
-from .bolt_compat import NotFound, check_native_route_allowed
+from .bolt_compat import NotFound, check_native_route_allowed, loop_reader
 from .capture import capture
 from .errors import NotEligible, Reason, RouteDefinitionError, TierRequirementError
 from .params import ParamSpec, read_params
@@ -180,7 +180,7 @@ class Quickset:
         finish = row_finisher(shape, NotFound)
         if tier is Tier.PLAN:
             assert params is not None and plan is not None
-            handler = plan_handler(fn, params, shape, plan, finish)
+            handler = plan_handler(fn, params, shape, plan, finish, loop_reader())
         elif shape.many:
             # The function is already a Bolt handler for a list of rows.
             handler = fn

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import msgspec
 import pytest
+from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from django.test import override_settings
 from django_bolt import BoltAPI
@@ -129,3 +130,24 @@ def test_an_unknown_tier_name_lists_the_tiers() -> None:
 def test_declared_routes_can_be_listed(quicksets: dict[Tier, Quickset]) -> None:
     listed = list(all_routes())
     assert all(route in listed for quickset in quicksets.values() for route in quickset.routes)
+
+
+def test_with_reads_on_the_event_loop_the_plan_tier_reads_there_too(clients, monkeypatch) -> None:
+    """`make test-master-loop`: the statement of a plan goes out on Django-Bolt's event loop."""
+    if not settings.BOLT_ASYNC_ORM_ON_LOOP:
+        pytest.skip("BOLT_ASYNC_ORM_ON_LOOP is off in this run")
+    from django_bolt import async_orm
+
+    ran_on_loop = []
+    fetch = async_orm.fetch
+
+    async def watched(alias, sql, args):
+        rows = await fetch(alias, sql, args)
+        ran_on_loop.append(rows is not None)
+        return rows
+
+    monkeypatch.setattr(async_orm, "fetch", watched)
+    response = clients[Tier.PLAN].get("/articles?min_score=5")
+
+    assert response.status_code == 200
+    assert ran_on_loop == [True]

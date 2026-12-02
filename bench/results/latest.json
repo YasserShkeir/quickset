@@ -1,0 +1,125 @@
+{
+  "conditions": {
+    "date": "2026-12-02 17:29 UTC",
+    "machine": "aarch64, 11 CPUs visible, Linux 6.12.54-linuxkit",
+    "python": "3.13.18",
+    "django": "6.1.4",
+    "django-bolt": "0.13.0 at f42ed9e45250 (master)",
+    "msgspec": "0.23.0",
+    "psycopg": "3.3.9",
+    "server": "runbolt, 1 process; native executor with 2 threads and 8 connections",
+    "database": "PostgreSQL in a second container, 2000 articles",
+    "load": "wrk in the server's container, 2 threads, 64 connections, 8 s for each run, median of 3 runs",
+    "access log": "off for every variant"
+  },
+  "measurements": [
+    {
+      "workload": "list",
+      "variant": "bolt",
+      "requests_per_second": 1679.84,
+      "p50_ms": 32.96,
+      "p99_ms": 210.23,
+      "cpu_us_per_request": 679.1258921345005,
+      "errors": 0
+    },
+    {
+      "workload": "page",
+      "variant": "bolt",
+      "requests_per_second": 1316.96,
+      "p50_ms": 45.23,
+      "p99_ms": 179.52,
+      "cpu_us_per_request": 903.705096859131,
+      "errors": 0
+    },
+    {
+      "workload": "detail",
+      "variant": "bolt",
+      "requests_per_second": 2198.24,
+      "p50_ms": 24.14,
+      "p99_ms": 226.93,
+      "cpu_us_per_request": 527.3799494524011,
+      "errors": 0
+    },
+    {
+      "workload": "list",
+      "variant": "plan",
+      "requests_per_second": 2876.88,
+      "p50_ms": 17.64,
+      "p99_ms": 167.82,
+      "cpu_us_per_request": 436.9015785387732,
+      "errors": 0
+    },
+    {
+      "workload": "page",
+      "variant": "plan",
+      "requests_per_second": 2203.2,
+      "p50_ms": 23.96,
+      "p99_ms": 268.31,
+      "cpu_us_per_request": 588.2352941176475,
+      "errors": 0
+    },
+    {
+      "workload": "detail",
+      "variant": "plan",
+      "requests_per_second": 4324.83,
+      "p50_ms": 11.73,
+      "p99_ms": 50.22,
+      "cpu_us_per_request": 293.43296450639485,
+      "errors": 0
+    },
+    {
+      "workload": "list",
+      "variant": "native",
+      "requests_per_second": 33016.82,
+      "p50_ms": 1.55,
+      "p99_ms": 24.42,
+      "cpu_us_per_request": 59.943330410798104,
+      "errors": 0
+    },
+    {
+      "workload": "page",
+      "variant": "native",
+      "requests_per_second": 16954.96,
+      "p50_ms": 3.32,
+      "p99_ms": 20.51,
+      "cpu_us_per_request": 130.0381513852851,
+      "errors": 0
+    },
+    {
+      "workload": "detail",
+      "variant": "native",
+      "requests_per_second": 55373.72,
+      "p50_ms": 1.0,
+      "p99_ms": 25.13,
+      "cpu_us_per_request": 37.91226787148422,
+      "errors": 0
+    },
+    {
+      "workload": "list",
+      "variant": "bolt-loop",
+      "requests_per_second": 3691.44,
+      "p50_ms": 16.03,
+      "p99_ms": 35.63,
+      "cpu_us_per_request": 271.01269639208067,
+      "errors": 0
+    },
+    {
+      "workload": "page",
+      "variant": "bolt-loop",
+      "requests_per_second": 2182.39,
+      "p50_ms": 28.15,
+      "p99_ms": 142.02,
+      "cpu_us_per_request": 458.4903505766816,
+      "errors": 0
+    },
+    {
+      "workload": "detail",
+      "variant": "bolt-loop",
+      "requests_per_second": 5789.82,
+      "p50_ms": 10.63,
+      "p99_ms": 16.83,
+      "cpu_us_per_request": 172.57622473449817,
+      "errors": 0
+    }
+  ]
+}

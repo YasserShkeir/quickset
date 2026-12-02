@@ -1,0 +1,75 @@
+"""The routes that the benchmark compares.
+
+Each workload has the same query and the same response on every variant:
+
+``/bolt/...``
+    Plain Django-Bolt, as its documentation writes a read handler.
+``/plan/...``
+    The same function on the plan tier of quickset.
+``/native/...``
+    The same function on the native tier of quickset.
+"""
+
+from __future__ import annotations
+
+from django_bolt import BoltAPI
+from django_bolt.exceptions import NotFound
+
+from quickset import Quickset
+from tests.project.models import Article
+from tests.routes import ArticleOut
+
+api = BoltAPI()
+plan = Quickset(api, tier="plan")
+native = Quickset(api, tier="native")
+
+
+# -- ten rows, filtered and ordered ---------------------------------------------
+
+
+@api.get("/bolt/list")
+async def bolt_list(min_score: int = 0) -> list[ArticleOut]:
+    return Article.objects.filter(published=True, score__gte=min_score).order_by("id")[:10]
+
+
+async def list_articles(min_score: int = 0) -> list[ArticleOut]:
+    return Article.objects.filter(published=True, score__gte=min_score).order_by("id")[:10]
+
+
+plan.get("/plan/list", require="plan")(list_articles)
+native.get("/native/list", require="native")(list_articles)
+
+
+# -- one hundred rows -------------------------------------------------------------
+
+
+@api.get("/bolt/page")
+async def bolt_page(min_score: int = 0) -> list[ArticleOut]:
+    return Article.objects.filter(published=True, score__gte=min_score).order_by("id")[:100]
+
+
+async def page_of_articles(min_score: int = 0) -> list[ArticleOut]:
+    return Article.objects.filter(published=True, score__gte=min_score).order_by("id")[:100]
+
+
+plan.get("/plan/page", require="plan")(page_of_articles)
+native.get("/native/page", require="native")(page_of_articles)
+
+
+# -- one row by its primary key ---------------------------------------------------
+
+
+@api.get("/bolt/detail/{article_id}")
+async def bolt_detail(article_id: int) -> ArticleOut:
+    try:
+        return await Article.objects.aget(id=article_id)
+    except Article.DoesNotExist:
+        raise NotFound() from None
+
+
+async def get_article(article_id: int) -> ArticleOut:
+    return Article.objects.filter(id=article_id)
+
+
+plan.get("/plan/detail/{article_id}", require="plan")(get_article)
+native.get("/native/detail/{article_id}", require="native")(get_article)

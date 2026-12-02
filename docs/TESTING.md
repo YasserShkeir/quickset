@@ -1,0 +1,91 @@
+# Testing
+
+Everything runs in Docker, so the host needs only Docker and `make`.
+Nothing is published on a host port.
+
+```bash
+make build           # once: builds the image, and compiles django-bolt from source (10 to 15 minutes)
+make test            # every test, in both environments
+make bench           # the benchmark; writes bench/results/latest.md
+make lint            # ruff, the format check and mypy
+make shell           # a shell in the container
+make clean           # remove the containers, the volumes and the image
+```
+
+Pass arguments to pytest with `ARGS`: `make test-master ARGS="tests/test_parity.py -k fuzz"`.
+
+## Two environments, one image
+
+The image has two Python environments, because quickset must work with the
+Django-Bolt that people can install today and with the one that has native routes.
+
+| Environment | django-bolt | Tiers that can run | Command |
+| --- | --- | --- | --- |
+| `released` | 0.13.0 from PyPI | `orm`, `plan` | `make test-released` |
+| `master` | built from the pinned commit `f42ed9e` (2026-11-29) | `orm`, `plan`, `native` | `make test-master` |
+
+The versions are arguments at the top of `docker/Dockerfile`. `native/Cargo.toml`
+takes `bolt-native-abi` from the same commit: change both together.
+
+`scripts/in-container master ...` compiles the native executor first
+(`maturin develop --release`). The build output is in a Docker volume, so only
+the first build is slow.
+
+PostgreSQL 17 runs in a second container with its data in memory.
+
+## What is tested
+
+| File | What it checks | Needs |
+| --- | --- | --- |
+| `tests/test_params.py` | Which signatures are accepted, and the reason for each refusal | nothing |
+| `tests/test_purity.py` | Which functions may be captured: 9 accepted, 17 refused, each refusal with its reason | Django |
+| `tests/test_capture.py` | The statements and ranges of a plan, where each parameter is bound, column descriptions | PostgreSQL |
+| `tests/test_tiers.py` | The tier of each route in `tests/routes.py`, `tier=`, `require=`, the setting | PostgreSQL |
+| `tests/test_parity.py` | **Every tier answers a request with the same bytes** | PostgreSQL |
+| `tests/test_native.py` | When a route may be native; the executor without a server; its JSON against msgspec | `master` |
+| `tests/test_command.py` | `manage.py quickset check` | PostgreSQL |
+| `native/src/*.rs` | Request parsing and JSON writers, as Rust unit tests | `cargo test` |
+
+### Parity is the main test
+
+`tests/routes.py` declares 18 routes. `tests/conftest.py` declares all of them
+three times, on three APIs: one allowed up to `orm`, one up to `plan`, one up to
+`native`. `tests/test_parity.py` sends each request to every API and compares
+the status, the content type and the body.
+
+The `orm` tier is the reference. It is plain Django-Bolt.
+
+- About 130 fixed URLs: the ends of each integer range, every way to write a
+  bool, text that JSON must escape, bad escapes, repeated keys, values over the
+  length limit, missing values.
+- Seven property tests (Hypothesis) that generate ints, text, bools and raw
+  query strings.
+
+`tests/dataset.py` writes the rows once for the session and commits them,
+because the native executor reads the database on its own connections and cannot
+see the transaction of a test. So the tests only read, and they do not use the
+`django_db` marker.
+
+### Running the Rust tests
+
+```bash
+docker compose run --rm dev bash -c "cd native && cargo test --release"
+```
+
+## Adding a route to the tests
+
+Add the function to `tests/routes.py`, and a `RouteCase` with the highest tier
+it should reach and, if it stops early, the code of the reason. Add URLs for it
+to `URLS` in `tests/test_parity.py`. Nothing else is needed: the tier test and
+the parity test pick it up.
+
+## What is not tested
+
+- Other databases than PostgreSQL. The plan tier does not depend on PostgreSQL,
+  but nothing here runs it elsewhere.
+- Django 5.2 and 6.0, and Python 3.12 and 3.14. The image has Django 6.1 and
+  Python 3.13.
+- `runbolt --processes N` with more than one process, except in the benchmark,
+  which uses one.
+- TLS to the database: the native tier refuses it.
+- macOS and Windows. Everything here runs on Linux in Docker.

@@ -24,13 +24,13 @@ import enum
 import functools
 import inspect
 import typing
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any
 
 from django.db import connections
 
 from .params import ParamSpec
-from .plan import Column, Plan
+from .plan import Column, Plan, Statement
 from .querysets import call_route_function, select_columns
 from .shape import Shape
 
@@ -57,6 +57,14 @@ class Tier(enum.IntEnum):
 
 
 Rows = Sequence[tuple[Any, ...]]
+
+# How the plan tier reads on the event loop of Django-Bolt: a function that
+# runs one statement there, or gives None when it cannot, and a function that
+# runs a callable on a thread instead. See `bolt_compat.loop_reader`.
+LoopReader = tuple[
+    Callable[[str, str, Any], Awaitable[Rows | None]],
+    Callable[..., Awaitable[Any]],
+]
 
 
 def row_finisher(shape: Shape, not_found: type[Exception]) -> Callable[[Rows], Any]:
@@ -126,8 +134,14 @@ def plan_handler(
     shape: Shape,
     plan: Plan,
     finish: Callable[[Rows], Any],
+    loop_reader: LoopReader | None = None,
 ) -> Callable[..., Any]:
-    """Return the PLAN-tier handler: run the captured statement on Django's connection."""
+    """Return the PLAN-tier handler: run the captured statement on a connection of Django.
+
+    With ``loop_reader``, the handler is ``async`` and the statement runs on
+    the event loop of Django-Bolt, where no thread waits for the database.
+    Without it, the handler is a ``def`` that Bolt runs on its ORM thread pool.
+    """
     alias = plan.alias
     names = tuple(spec.name for spec in params)
     # Bolt leaves out an optional parameter that the request does not have.
@@ -135,24 +149,54 @@ def plan_handler(
     statement_for = plan.statement_for
     converted = plan.converted_columns
 
-    # Bolt reads the source of a handler to see if it blocks, and looks for a
-    # cursor of `connections`. Keep that call in this function, so that Bolt
-    # runs the handler on its ORM thread pool and not on the event loop.
-    def handler(*args: Any, **kwargs: Any) -> Any:
-        values = {**defaults, **dict(zip(names, args, strict=False)), **kwargs}
-        statement = statement_for(values)
-        if statement is None:
-            return finish(())
-        connection = connections[alias]
-        with connection.cursor() as cursor:
-            cursor.execute(statement.sql, statement.bind(values))
-            rows = cursor.fetchall()
+    def finish_rows(rows: Rows) -> Any:
         if converted:
-            rows = convert_rows(rows, converted, connection)
+            rows = convert_rows(rows, converted, connections[alias])
         return finish(rows)
+
+    if loop_reader is None:
+        # Bolt reads the source of a handler to see if it blocks, and looks for
+        # a cursor of `connection`. Keep that call in this function, so that
+        # Bolt runs the handler on its ORM thread pool and not on the event loop.
+        def handler(*args: Any, **kwargs: Any) -> Any:
+            values = {**defaults, **dict(zip(names, args, strict=False)), **kwargs}
+            statement = statement_for(values)
+            if statement is None:
+                return finish(())
+            connection = connections[alias]
+            with connection.cursor() as cursor:
+                rows = _execute(cursor, statement, values)
+            return finish_rows(rows)
+
+    else:
+        read_on_loop, run_on_thread = loop_reader
+
+        async def handler(*args: Any, **kwargs: Any) -> Any:  # type: ignore[misc]
+            values = {**defaults, **dict(zip(names, args, strict=False)), **kwargs}
+            statement = statement_for(values)
+            if statement is None:
+                return finish(())
+            rows = await read_on_loop(alias, statement.sql, statement.bind(values))
+            if rows is None:
+                # The loop cannot run this read now. Django-Bolt gives the same
+                # answer for its own QuerySets, and uses a thread.
+                rows = await run_on_thread(read_on_thread, alias, statement, values)
+            return finish_rows(rows)
 
     _present_as(handler, fn, shape)
     return handler
+
+
+def _execute(cursor: Any, statement: Statement, values: Mapping[str, Any]) -> Rows:
+    cursor.execute(statement.sql, statement.bind(values))
+    rows: Rows = cursor.fetchall()
+    return rows
+
+
+def read_on_thread(alias: str, statement: Statement, values: Mapping[str, Any]) -> Rows:
+    """Run a statement on the Django connection of the current thread."""
+    with connections[alias].cursor() as cursor:
+        return _execute(cursor, statement, values)
 
 
 def _present_as(handler: Callable[..., Any], fn: Callable[..., Any], shape: Shape) -> None:

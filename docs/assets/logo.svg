@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title">
+  <title id="title">quickset</title>
+  <defs>
+    <!-- One shape for the bolt, used to draw it and to cut its outline out of the ring. -->
+    <polygon id="bolt" points="60,0 10,90 45,90 30,160 90,60 55,60"
+             transform="translate(186 330) rotate(-54) scale(1.72)" stroke-linejoin="round"/>
+    <mask id="around-the-bolt">
+      <rect width="512" height="512" fill="#fff"/>
+      <use href="#bolt" fill="#000" stroke="#000" stroke-width="15"/>
+    </mask>
+  </defs>
+  <!-- The ring is the set: a query, captured once. -->
+  <circle cx="236" cy="236" r="150" fill="none" stroke="#0C4B33" stroke-width="58" mask="url(#around-the-bolt)"/>
+  <!-- The bolt is the tail of the Q. -->
+  <use href="#bolt" fill="#F25C05"/>
+</svg>

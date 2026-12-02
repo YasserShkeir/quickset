@@ -1,0 +1,236 @@
+# Design
+
+How quickset works, and why each part is the way it is.
+For what is done and what comes next, see [PLAN.md](PLAN.md).
+
+## The idea in one paragraph
+
+A read handler in Django-Bolt returns a QuerySet. For each request, Django builds
+that QuerySet again and compiles it to SQL again, and the SQL is almost always the
+same text. quickset runs the function a few times when the route is declared,
+records the SQL that Django writes, and then serves requests from the recorded
+statement. It does this only when it can show that the result is the same. When
+it cannot, the route stays an ordinary Django-Bolt route.
+
+## The rule that everything follows
+
+> A request gets the same status, the same content type and the same bytes
+> from every tier.
+
+quickset never trades correctness for speed. Each check below exists because,
+without it, some request would get a different answer.
+
+## Tiers
+
+A route is served by the highest tier that it is eligible for.
+
+| Tier | Who builds the SQL | Who runs it | Who writes the JSON | Python for each request |
+| --- | --- | --- | --- | --- |
+| `orm` | Django, each request | Django | Django-Bolt (msgspec) | yes |
+| `plan` | captured once | Django's connection | Django-Bolt (msgspec) | yes, but no ORM |
+| `native` | captured once | the Rust executor | the Rust executor | none |
+
+- **`orm`** is the fallback. For a list route it is the function itself,
+  registered with `BoltAPI.get`, so it is exactly what the project had before.
+- **`plan`** changes one thing: where the rows come from. They then go through
+  the same Django-Bolt code as on the `orm` tier (validation against the response
+  type, JSON encoding), so authentication, guards, the access log, the OpenAPI
+  document and error formatting are all untouched.
+- **`native`** uses a Django-Bolt native route. Django-Bolt gives such a route no
+  authentication, guards, rate limits, access log or OpenAPI entry, so this tier
+  is opt-in and has many checks.
+
+The default ceiling is `plan`. A project asks for `native` explicitly, for one
+route or for all.
+
+## Declaring a route
+
+```python
+from django_bolt import BoltAPI
+from quickset import Quickset
+
+api = BoltAPI()
+quickset = Quickset(api)                      # ceiling: the QUICKSET["TIER"] setting, "plan"
+
+
+@quickset.get("/articles")
+async def list_articles(min_score: int = 0) -> list[ArticleOut]:
+    return Article.objects.filter(published=True, score__gte=min_score).order_by("id")
+
+
+@quickset.get("/articles/{article_id}", tier="native", require="plan")
+async def get_article(article_id: int) -> ArticleOut:
+    return Article.objects.filter(id=article_id)
+```
+
+- `list[Struct]` returns the rows. `Struct` returns the first row, or 404.
+- `tier=` is the highest tier the route may use. `require=` is the lowest tier it
+  must reach: declaring the route raises `TierRequirementError` otherwise, so a
+  route that must be fast cannot fall back unnoticed.
+- Other keyword arguments go to `BoltAPI.get` (`auth`, `guards`, `tags`, ...).
+
+`python manage.py quickset check` lists each route, its tier and the reason it is
+not on the next one. `--fail-under plan` makes it fail a CI build.
+
+## Capture (`capture.py`)
+
+Nothing parses SQL or guesses what a lookup does. The function runs with sample
+values, Django compiles each QuerySet, and the compiled statements are compared.
+
+1. **Two runs with different samples.** A placeholder that holds the sample of
+   one parameter in both runs is where that parameter is bound. A placeholder
+   that holds the same value in both runs is a constant. Anything else is a value
+   that Django derived (`icontains` wraps the text in `%`), and the route is not
+   eligible.
+2. **Django's own wrappers are kept.** With psycopg 3, Django binds an `int` for
+   an integer column as `Int4(value)`. The plan records the wrapper and applies it
+   to the request value, so it binds what Django would bind.
+3. **Each run has a different active time zone.** Django writes the name of the
+   active time zone into a `__date` lookup on a datetime. Such a statement differs
+   between the runs, and the route is not eligible.
+
+### Why a route can have several statements (`plan.py`)
+
+Django does not always write the same text for one QuerySet:
+
+- `filter(active=True)` compiles to `WHERE active`, and `False` to
+  `WHERE NOT active`.
+- An `int` outside the range of its column changes the query. For
+  `score >= 3000000000` on an `integer` column, Django knows no row matches and
+  sends **no query**. For `score >= -3000000000` it drops the condition.
+
+A fixed statement would get these wrong, and the second case differs in a way
+that matters: `score >= $1` excludes NULL rows, the dropped condition does not.
+
+So a plan holds one statement for each **case**. An **axis** splits the values of
+one parameter into ranges: a `bool` has two, and an `int` is split at the limits
+of the integer column types (−2⁶³, −2³¹, −2¹⁵, 0, 2¹⁵, 2³¹, 2⁶³). quickset traces
+each range, merges neighbours that give the same statement, and stores the
+product of what is left. `list_articles` above has three cases: no condition, the
+bound statement, and "empty, no query". A route is refused above
+`QUICKSET["MAX_CASES"]` (64).
+
+## Purity (`purity.py`)
+
+Sample runs show what the function does for the samples. They cannot show that a
+value read from somewhere else is frozen:
+
+```python
+Article.objects.filter(day=date.today())          # the day of the capture, for ever
+Article.objects.filter(tenant=current_tenant())   # the tenant of the capture, for every request
+Article.published.all()                           # a custom manager can hide either of them
+```
+
+Each of these would return wrong rows with no error. The second one leaks data
+between tenants. So the function body is read as source (as Django-Bolt reads a
+handler for its own analysis) and only this is allowed:
+
+- assign to a name, and return;
+- call Django ORM code: a model through a stock `Manager`, lazy QuerySet methods,
+  and the classes of `django.db.models` and `django.contrib.postgres` (`Q`, `F`,
+  `Count`, `Now`, ...);
+- use a parameter as a value;
+- read a module-level constant of a plain immutable type.
+
+Branches, loops, comparisons, f-strings, `await`, calls of anything else, custom
+managers and custom QuerySet classes are refused. For a time filter the answer is
+`Now()`, which the database evaluates for each query.
+
+This is the trust boundary of quickset. It is deliberately narrow.
+
+## What the plan tier does for a request (`tiers.py`)
+
+```text
+Bolt binds the parameters -> pick the case -> cursor.execute(sql, args) on Django's connection
+    -> Django's converters, if a column has one -> rows keyed by the wire names -> Bolt validates and encodes
+```
+
+- The handler is a `def` with the name, parameters and response type of the
+  function, so Bolt binds requests and writes OpenAPI exactly as before.
+- It uses `connections[alias].cursor()`, so Django's instrumentation, transactions
+  and test database all apply. Bolt runs it on its ORM thread pool.
+- A column that Django converts in Python (a `JSONField`, an integer annotation)
+  gets the same converter that the SQL compiler would apply.
+
+## What the native tier does (`native.py`, `native/`)
+
+`quickset_native` is one prebuilt Rust extension module. It contains no code for
+any particular route: Python writes a JSON specification of the route, and
+`make_handler` returns a handler for `BoltAPI.native_route`. A user needs no Rust.
+
+For a request, with no Python:
+
+```text
+read path and query as Bolt does -> pick the case -> bind -> tokio-postgres on its own pool
+    -> write JSON as msgspec does -> respond
+```
+
+A route becomes native only when all of these hold. Each one is a `Reason` code
+that `quickset check` prints.
+
+| Check | Why |
+| --- | --- |
+| The route has no authentication, guards, per-route middleware, error formatter or other status code. Only the default `AllowAny` guard is accepted. | Django-Bolt does not run them for a native route. |
+| The API has no middleware. | Same. |
+| PostgreSQL, a host name, no `sslmode`, role or isolation level, time zone UTC. | The executor opens its own connections and must give them Django's session. TLS is not built yet. |
+| No `connection_created` receiver outside Django and Django-Bolt. | A receiver can set a search path or a role (django-tenants does). |
+| PostgreSQL **describes** each statement: the type of each `$n` and of each column. | The executor sends and reads binary values, so it must know every type before the first request. |
+| The range of each `int` parameter fits the type PostgreSQL expects. | A value that does not fit cannot be sent. Out-of-range values are other cases already. |
+| Every column is an integer, text, bool, `timestamptz`, `date` or `uuid`, and its Struct field has exactly that type (`T | None` for a nullable column or an annotation). | Bolt validates rows against the Struct. With another type a row could fail there, and the executor does not reproduce that error. |
+| The Struct has no `omit_defaults`, `array_like` or tag. | msgspec would write other JSON. |
+
+The executor mirrors three pieces of Django-Bolt, at the pinned commit:
+
+- **Request parsing** (`params.rs`): query decoding (`+`, `%XX`, invalid UTF-8),
+  last value wins, the length limit on every value, `int` and `bool` parsing, and
+  the text of each 422.
+- **JSON** (`json.rs`): msgspec's string escapes, `YYYY-MM-DDTHH:MM:SS[.ffffff]Z`,
+  padded years, lower-case UUIDs.
+- **Errors**: 404 and 500 bodies. A date outside the years 1 to 9999, or a column
+  type that changed since startup, is a 500, as psycopg would raise.
+
+The runtime and the pools start on the first request, never at import, because
+`runbolt --processes N` forks after import.
+
+## Known differences
+
+These are real, and `quickset check` prints the first one whenever a route is native.
+
+- A **native route** is not in Django-Bolt's access log or OpenAPI document. This
+  is how native routes work in Django-Bolt today (see PLAN.md, "Asked upstream").
+- With `DEBUG = True`, an unhandled error on a Python tier is Django's HTML debug
+  page. A native route answers the JSON 500.
+- When **two** values of one request are invalid, Django-Bolt reports one of
+  them, and which one changes between processes. The native tier always reports
+  the first parameter of the function.
+- A plan is fixed at startup. A **schema change** needs a restart, as a prepared
+  statement would. The native tier answers 500 when a column type no longer
+  matches.
+- django-bolt **0.13.0** answers 500 for a QuerySet whose Struct renames a field
+  (`rename="camel"`). Its master branch returns the rows. The plan tier returns
+  the rows on both.
+
+## Layout
+
+```text
+src/quickset/
+    api.py            Quickset: declare a route, pick its tier, register it
+    params.py         the request parameters, from the function signature
+    shape.py          the response type: which Struct, one row or many
+    purity.py         may this function be captured at all?
+    capture.py        run it with samples, compare what Django compiled
+    plan.py           Statement, Axis, Plan: the captured result
+    querysets.py      how every tier calls the function and reads its QuerySet
+    tiers.py          the Bolt handler of the orm and plan tiers
+    native.py         checks for the native tier, and the route specification
+    bolt_compat.py    everything that reads Django-Bolt internals
+    conf.py           the QUICKSET setting
+    management/commands/quickset.py     manage.py quickset check
+native/src/
+    lib.rs            make_handler, and call() for tests without a server
+    route.rs          one route: parse, pick the case, run, write
+    params.rs         request parsing, as Django-Bolt does it
+    json.rs           JSON, as msgspec writes it
+    db.rs             the Tokio runtime and the pools
+    spec.rs           the route specification
+```
