@@ -22,7 +22,9 @@ pub enum Value {
     Int(i64),
     /// An integer that does not fit an `i64`. Only its sign matters: it is
     /// outside the range of every integer column.
-    BigInt { negative: bool },
+    BigInt {
+        negative: bool,
+    },
     Str(String),
     Bool(bool),
 }
@@ -48,7 +50,10 @@ pub fn decode_query_component(raw: &str) -> Cow<'_, str> {
                 decoded.push(b' ');
                 position += 1;
             }
-            b'%' => match (hex_digit(bytes.get(position + 1)), hex_digit(bytes.get(position + 2))) {
+            b'%' => match (
+                hex_digit(bytes.get(position + 1)),
+                hex_digit(bytes.get(position + 2)),
+            ) {
                 (Some(high), Some(low)) => {
                     decoded.push((high << 4) | low);
                     position += 3;
@@ -109,18 +114,27 @@ pub fn parse_query(query: &str) -> HashMap<Cow<'_, str>, (Cow<'_, str>, usize)> 
         let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
         values.insert(
             decode_query_component(key),
-            (decode_query_component(value), percent_decoded_len(value.as_bytes())),
+            (
+                decode_query_component(value),
+                percent_decoded_len(value.as_bytes()),
+            ),
         );
     }
     values
 }
 
 fn refuse(label: &str, name: &str, message: &str) -> Refused {
-    Refused { detail: format!("{label} '{name}': {message}") }
+    Refused {
+        detail: format!("{label} '{name}': {message}"),
+    }
 }
 
 fn too_long(label: &str, name: &str, sent: usize, max: usize) -> Refused {
-    refuse(label, name, &format!("Parameter too long: {sent} bytes (max {max} bytes)"))
+    refuse(
+        label,
+        name,
+        &format!("Parameter too long: {sent} bytes (max {max} bytes)"),
+    )
 }
 
 /// Parse an `int` as Python's `int()` parses ASCII text: an optional sign,
@@ -134,15 +148,21 @@ fn parse_int(text: &str, max_digits: usize) -> Result<Value, String> {
     }
     let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
     if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
-        return Err(format!("Invalid integer '{text}': expected a whole number such as 42 or -7"));
+        return Err(format!(
+            "Invalid integer '{text}': expected a whole number such as 42 or -7"
+        ));
     }
     if digits.len() > max_digits {
-        return Err(format!("Invalid integer '{text}': more than {max_digits} digits"));
+        return Err(format!(
+            "Invalid integer '{text}': more than {max_digits} digits"
+        ));
     }
     Ok(match parsed {
         Ok(value) => Value::Int(value),
         // Each character is a digit, so only an overflow gets here.
-        Err(_) => Value::BigInt { negative: text.starts_with('-') },
+        Err(_) => Value::BigInt {
+            negative: text.starts_with('-'),
+        },
     })
 }
 
@@ -153,11 +173,18 @@ fn parse_bool(text: &str) -> Result<Value, String> {
     } else if is_one_of(["false", "0", "no", "off"]) {
         Ok(Value::Bool(false))
     } else {
-        Err(format!("Invalid boolean '{text}': expected true/false/1/0/yes/no/on/off"))
+        Err(format!(
+            "Invalid boolean '{text}': expected true/false/1/0/yes/no/on/off"
+        ))
     }
 }
 
-fn convert(spec: &ParamSpec, text: &str, label: &str, max_int_digits: usize) -> Result<Value, Refused> {
+fn convert(
+    spec: &ParamSpec,
+    text: &str,
+    label: &str,
+    max_int_digits: usize,
+) -> Result<Value, Refused> {
     let converted = match spec.kind {
         ParamKind::Str => return Ok(Value::Str(text.to_owned())),
         ParamKind::Int => parse_int(text, max_int_digits),
@@ -193,9 +220,19 @@ pub fn read_params<'r>(
         if let Some(raw) = path_param(&spec.name) {
             let text = String::from_utf8_lossy(raw);
             if text.len() > limits.max_param_length {
-                return Err(too_long("Path parameter", &spec.name, text.len(), limits.max_param_length));
+                return Err(too_long(
+                    "Path parameter",
+                    &spec.name,
+                    text.len(),
+                    limits.max_param_length,
+                ));
             }
-            *slot = Some(convert(spec, &text, "Path parameter", limits.max_int_digits)?);
+            *slot = Some(convert(
+                spec,
+                &text,
+                "Path parameter",
+                limits.max_int_digits,
+            )?);
         }
     }
 
@@ -204,7 +241,12 @@ pub fn read_params<'r>(
     let sent = parse_query(query);
     for (name, (text, sent_len)) in &sent {
         if text.len() > limits.max_param_length && *sent_len > limits.max_param_length {
-            return Err(too_long("Query parameter", name, *sent_len, limits.max_param_length));
+            return Err(too_long(
+                "Query parameter",
+                name,
+                *sent_len,
+                limits.max_param_length,
+            ));
         }
     }
     for (slot, spec) in values.iter_mut().zip(specs) {
@@ -212,7 +254,12 @@ pub fn read_params<'r>(
             continue;
         }
         if let Some((text, _)) = sent.get(spec.name.as_str()) {
-            *slot = Some(convert(spec, text, "Query parameter", limits.max_int_digits)?);
+            *slot = Some(convert(
+                spec,
+                text,
+                "Query parameter",
+                limits.max_int_digits,
+            )?);
         }
     }
 
@@ -223,8 +270,14 @@ pub fn read_params<'r>(
         match value.or_else(|| default.clone()) {
             Some(value) => complete.push(value),
             None => {
-                let source = if spec.source == ParamSource::Path { "path" } else { "query" };
-                return Err(Refused { detail: format!("Missing required {source} parameter: {}", spec.name) });
+                let source = if spec.source == ParamSource::Path {
+                    "path"
+                } else {
+                    "query"
+                };
+                return Err(Refused {
+                    detail: format!("Missing required {source} parameter: {}", spec.name),
+                });
             }
         }
     }
@@ -236,12 +289,25 @@ mod tests {
     use super::*;
 
     fn spec(name: &str, kind: ParamKind, source: ParamSource, required: bool) -> ParamSpec {
-        ParamSpec { name: name.to_owned(), kind, source, required, default: None }
+        ParamSpec {
+            name: name.to_owned(),
+            kind,
+            source,
+            required,
+            default: None,
+        }
     }
 
-    const LIMITS: Limits = Limits { max_param_length: 16, max_int_digits: 4300 };
+    const LIMITS: Limits = Limits {
+        max_param_length: 16,
+        max_int_digits: 4300,
+    };
 
-    fn read(specs: &[ParamSpec], defaults: &[Option<Value>], query: &str) -> Result<Vec<Value>, Refused> {
+    fn read(
+        specs: &[ParamSpec],
+        defaults: &[Option<Value>],
+        query: &str,
+    ) -> Result<Vec<Value>, Refused> {
         read_params(specs, defaults, &LIMITS, |_| None, query)
     }
 
@@ -270,18 +336,29 @@ mod tests {
         assert_eq!(parse_int("42", 4300), Ok(Value::Int(42)));
         assert_eq!(parse_int("+5", 4300), Ok(Value::Int(5)));
         assert_eq!(parse_int("-007", 4300), Ok(Value::Int(-7)));
-        assert_eq!(parse_int("9223372036854775808", 4300), Ok(Value::BigInt { negative: false }));
-        assert_eq!(parse_int("-9223372036854775809", 4300), Ok(Value::BigInt { negative: true }));
+        assert_eq!(
+            parse_int("9223372036854775808", 4300),
+            Ok(Value::BigInt { negative: false })
+        );
+        assert_eq!(
+            parse_int("-9223372036854775809", 4300),
+            Ok(Value::BigInt { negative: true })
+        );
         for text in ["", "+", "abc", "5.0", "1_000", " 5", "5 ", "+-5", "٣"] {
             assert_eq!(
                 parse_int(text, 4300),
-                Err(format!("Invalid integer '{text}': expected a whole number such as 42 or -7")),
+                Err(format!(
+                    "Invalid integer '{text}': expected a whole number such as 42 or -7"
+                )),
             );
         }
         // The digit limit applies only to a text that is not a plain 64-bit integer.
         assert_eq!(parse_int("12345", 4), Ok(Value::Int(12345)));
         let long = "9".repeat(25);
-        assert_eq!(parse_int(&long, 20), Err(format!("Invalid integer '{long}': more than 20 digits")));
+        assert_eq!(
+            parse_int(&long, 20),
+            Err(format!("Invalid integer '{long}': more than 20 digits"))
+        );
     }
 
     #[test]
@@ -302,10 +379,15 @@ mod tests {
             spec("page", ParamKind::Int, ParamSource::Query, false),
         ];
         let defaults = [None, Some(Value::Int(1))];
-        assert_eq!(read(&specs, &defaults, "q=x"), Ok(vec![Value::Str("x".to_owned()), Value::Int(1)]));
+        assert_eq!(
+            read(&specs, &defaults, "q=x"),
+            Ok(vec![Value::Str("x".to_owned()), Value::Int(1)])
+        );
         assert_eq!(
             read(&specs, &defaults, "page=2"),
-            Err(Refused { detail: "Missing required query parameter: q".to_owned() }),
+            Err(Refused {
+                detail: "Missing required query parameter: q".to_owned()
+            }),
         );
     }
 
@@ -332,11 +414,22 @@ mod tests {
         assert_eq!(
             read(&specs, &defaults, "other=0123456789abcdefg"),
             Err(Refused {
-                detail: "Query parameter 'other': Parameter too long: 17 bytes (max 16 bytes)".to_owned()
+                detail: "Query parameter 'other': Parameter too long: 17 bytes (max 16 bytes)"
+                    .to_owned()
             }),
         );
         // Sixteen bytes were sent. Their text is longer, because each becomes U+FFFD.
-        assert!(read(&specs, &defaults, &"q=".chars().chain("%FF".repeat(16).chars()).collect::<String>()).is_ok());
+        assert!(
+            read(
+                &specs,
+                &defaults,
+                &"q="
+                    .chars()
+                    .chain("%FF".repeat(16).chars())
+                    .collect::<String>()
+            )
+            .is_ok()
+        );
     }
 
     #[test]

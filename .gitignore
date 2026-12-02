@@ -18,3 +18,4 @@ native/target/
 # Local
 .env
 .DS_Store
+bench/results/server-*.log

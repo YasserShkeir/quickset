@@ -18,10 +18,10 @@ ASSETS = ROOT / "docs" / "assets"
 
 WIDTH, HEIGHT = 1200, 760
 MARGIN = 72
-LABEL_WIDTH = 330
-BAR_HEIGHT = 50
-BAR_GAP = 26
-FIRST_BAR_Y = 266
+LABEL_WIDTH = 400
+BAR_HEIGHT = 48
+BAR_GAP = 24
+FIRST_BAR_Y = 268
 
 INK = "#14201B"
 MUTED = "#5C6B64"
@@ -79,7 +79,7 @@ METRICS = (
         "cpu",
         "Server CPU for each request",
         " µs",
-        "Lower is better. CPU time of the server process; the database is not counted.",
+        "Lower is better. The database is not counted.",
     ),
 )
 
@@ -142,7 +142,67 @@ def chart(results: dict, workload: str, metric: Metric) -> str:
         text(
             MARGIN,
             footer_y,
-            "Docker on one Apple-silicon laptop. Median of 3 runs of 8 seconds. Same bytes from every variant.",
+            "Docker on one Apple-silicon laptop. Median of 5 runs of 8 seconds. The same bytes from every variant.",
+            size=19,
+            fill=MUTED,
+        ),
+        "</svg>",
+    ]
+    return "\n".join(parts) + "\n"
+
+
+def card(results: dict) -> str:
+    """Return the summary card: the mark, the name, and the headline figures of the 10-row route."""
+    measured = {
+        m["variant"]: m["requests_per_second"] for m in results["measurements"] if m["workload"] == "list"
+    }
+    figures = (
+        ("bolt", "Django-Bolt", INK, 400),
+        ("plan-loop", "quickset, Python tier", GREEN, 600),
+        ("native", "quickset, Rust tier", ORANGE, 600),
+    )
+    column = (WIDTH - 2 * MARGIN) / len(figures)
+    footer_y = HEIGHT - MARGIN + 8
+    mark = LOGO.replace(
+        f"translate({MARGIN - 6} {MARGIN - 14}) scale(0.125)",
+        f"translate({MARGIN - 18} {MARGIN - 20}) scale(0.34)",
+    )
+    parts = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDTH} {HEIGHT}" font-family="{FONT}" role="img">',
+        "<title>quickset: requests per second on a 10-row route</title>",
+        f'<rect width="{WIDTH}" height="{HEIGHT}" fill="{PAPER}"/>',
+        mark,
+        text(MARGIN + 176, MARGIN + 78, "quickset", size=84, weight=700),
+        text(MARGIN + 180, MARGIN + 124, "Django read routes, served from recorded SQL", size=27, fill=MUTED),
+        f'<line x1="{MARGIN}" y1="300" x2="{WIDTH - MARGIN}" y2="300" stroke="{RULE}" stroke-width="2"/>',
+        text(
+            MARGIN,
+            356,
+            "Requests per second: 10 rows from PostgreSQL, one server process",
+            size=24,
+            fill=MUTED,
+        ),
+    ]
+    for position, (variant, label, colour, weight) in enumerate(figures):
+        x = MARGIN + position * column
+        parts += [
+            text(x, 478, f"{measured[variant]:,.0f}", size=92, weight=700, fill=colour),
+            text(x, 524, label, size=25, weight=weight, fill=INK if weight == 600 else MUTED),
+        ]
+    parts += [
+        f'<line x1="{MARGIN}" y1="{footer_y - 62}" x2="{WIDTH - MARGIN}" y2="{footer_y - 62}" stroke="{RULE}" stroke-width="2"/>',
+        text(
+            MARGIN,
+            footer_y - 26,
+            f"Measured {results['conditions']['date'][:10]} in Docker on one Apple-silicon laptop. "
+            "The same bytes from every variant.",
+            size=19,
+            fill=MUTED,
+        ),
+        text(
+            MARGIN,
+            footer_y,
+            "The Python tier reads on the event loop of Django-Bolt's master branch. A comparison on one machine.",
             size=19,
             fill=MUTED,
         ),
@@ -154,6 +214,8 @@ def chart(results: dict, workload: str, metric: Metric) -> str:
 def main() -> None:
     results = json.loads(RESULTS.read_text())
     ASSETS.mkdir(parents=True, exist_ok=True)
+    (ASSETS / "card.svg").write_text(card(results))
+    print("wrote docs/assets/card.svg")
     for workload in WORKLOAD_TITLES:
         for metric in METRICS:
             target = ASSETS / f"benchmark-{workload}-{metric.file_name}.svg"

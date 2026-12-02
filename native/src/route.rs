@@ -42,11 +42,17 @@ impl Reply {
 
     /// The bodies of Django-Bolt for these statuses, byte for byte.
     fn not_found() -> Self {
-        Reply { status: 404, body: br#"{"detail":"Not Found"}"#.to_vec() }
+        Reply {
+            status: 404,
+            body: br#"{"detail":"Not Found"}"#.to_vec(),
+        }
     }
 
     fn internal_error() -> Self {
-        Reply { status: 500, body: br#"{"detail":"Internal Server Error"}"#.to_vec() }
+        Reply {
+            status: 500,
+            body: br#"{"detail":"Internal Server Error"}"#.to_vec(),
+        }
     }
 
     fn unprocessable(detail: &str) -> Self {
@@ -107,7 +113,11 @@ enum Bound {
 }
 
 impl ToSql for Bound {
-    fn to_sql(&self, ty: &Type, out: &mut BytesMut) -> Result<IsNull, Box<dyn Error + Sync + Send>> {
+    fn to_sql(
+        &self,
+        ty: &Type,
+        out: &mut BytesMut,
+    ) -> Result<IsNull, Box<dyn Error + Sync + Send>> {
         match self {
             Bound::Int2(value) => value.to_sql(ty, out),
             Bound::Int4(value) => value.to_sql(ty, out),
@@ -147,7 +157,11 @@ struct Axis {
 
 impl Axis {
     fn size(&self) -> usize {
-        if self.kind == ParamKind::Bool { 2 } else { self.cuts.len() + 1 }
+        if self.kind == ParamKind::Bool {
+            2
+        } else {
+            self.cuts.len() + 1
+        }
     }
 
     /// The range that a value is in.
@@ -186,7 +200,10 @@ impl Case {
                     _ => None,
                 };
                 fits.ok_or_else(|| {
-                    Failure::Mismatch(format!("parameter {} does not fit the type {}", bind.param, bind.oid))
+                    Failure::Mismatch(format!(
+                        "parameter {} does not fit the type {}",
+                        bind.param, bind.oid
+                    ))
                 })
             })
             .collect()
@@ -218,14 +235,29 @@ impl ColumnKind {
 fn write_value(out: &mut Vec<u8>, kind: ColumnKind, raw: &[u8]) -> Result<(), Failure> {
     let wrong_size = || Failure::Mismatch(format!("a {kind:?} value has {} bytes", raw.len()));
     match kind {
-        ColumnKind::Int2 => json::write_int(out, i16::from_be_bytes(raw.try_into().map_err(|_| wrong_size())?).into()),
-        ColumnKind::Int4 => json::write_int(out, i32::from_be_bytes(raw.try_into().map_err(|_| wrong_size())?).into()),
-        ColumnKind::Int8 => json::write_int(out, i64::from_be_bytes(raw.try_into().map_err(|_| wrong_size())?)),
+        ColumnKind::Int2 => json::write_int(
+            out,
+            i16::from_be_bytes(raw.try_into().map_err(|_| wrong_size())?).into(),
+        ),
+        ColumnKind::Int4 => json::write_int(
+            out,
+            i32::from_be_bytes(raw.try_into().map_err(|_| wrong_size())?).into(),
+        ),
+        ColumnKind::Int8 => json::write_int(
+            out,
+            i64::from_be_bytes(raw.try_into().map_err(|_| wrong_size())?),
+        ),
         ColumnKind::Text => json::write_string(out, raw),
         ColumnKind::Bool => json::write_bool(out, raw != [0]),
-        ColumnKind::Date => json::write_date(out, i32::from_be_bytes(raw.try_into().map_err(|_| wrong_size())?))?,
+        ColumnKind::Date => json::write_date(
+            out,
+            i32::from_be_bytes(raw.try_into().map_err(|_| wrong_size())?),
+        )?,
         ColumnKind::Timestamptz => {
-            json::write_timestamptz(out, i64::from_be_bytes(raw.try_into().map_err(|_| wrong_size())?))?;
+            json::write_timestamptz(
+                out,
+                i64::from_be_bytes(raw.try_into().map_err(|_| wrong_size())?),
+            )?;
         }
         ColumnKind::Uuid => json::write_uuid(out, raw.try_into().map_err(|_| wrong_size())?),
     }
@@ -250,36 +282,63 @@ pub struct Route {
 impl Route {
     /// Build a route. An error here is a mistake in the specification, so it stops startup.
     pub fn new(spec: RouteSpec) -> Result<Self, String> {
-        let defaults = spec.params.iter().map(default_of).collect::<Result<Vec<_>, _>>()?;
+        let defaults = spec
+            .params
+            .iter()
+            .map(default_of)
+            .collect::<Result<Vec<_>, _>>()?;
         let axes = spec
             .axes
             .iter()
             .map(|axis| {
                 if axis.param >= spec.params.len() {
-                    return Err(format!("an axis names the parameter {}, which does not exist", axis.param));
+                    return Err(format!(
+                        "an axis names the parameter {}, which does not exist",
+                        axis.param
+                    ));
                 }
                 let cuts = axis
                     .cuts
                     .iter()
-                    .map(|cut| cut.parse::<i128>().map_err(|_| format!("the cut {cut:?} is not an integer")))
+                    .map(|cut| {
+                        cut.parse::<i128>()
+                            .map_err(|_| format!("the cut {cut:?} is not an integer"))
+                    })
                     .collect::<Result<Vec<_>, _>>()?;
-                Ok(Axis { param: axis.param, kind: axis.kind, cuts })
+                Ok(Axis {
+                    param: axis.param,
+                    kind: axis.kind,
+                    cuts,
+                })
             })
             .collect::<Result<Vec<_>, String>>()?;
         let expected_cases: usize = axes.iter().map(Axis::size).product();
         if spec.cases.len() != expected_cases {
-            return Err(format!("the route has {} cases, and its axes give {expected_cases}", spec.cases.len()));
+            return Err(format!(
+                "the route has {} cases, and its axes give {expected_cases}",
+                spec.cases.len()
+            ));
         }
         let cases = spec
             .cases
             .into_iter()
             .map(|case| {
                 let Some(case) = case else { return Ok(None) };
-                let binds = case.binds.iter().map(|bind| Bind { param: bind.param, oid: bind.oid }).collect::<Vec<_>>();
+                let binds = case
+                    .binds
+                    .iter()
+                    .map(|bind| Bind {
+                        param: bind.param,
+                        oid: bind.oid,
+                    })
+                    .collect::<Vec<_>>();
                 if binds.iter().any(|bind| bind.param >= spec.params.len()) {
                     return Err("a statement binds a parameter that does not exist".to_owned());
                 }
-                Ok(Some(Case { sql: case.sql, binds }))
+                Ok(Some(Case {
+                    sql: case.sql,
+                    binds,
+                }))
             })
             .collect::<Result<Vec<_>, String>>()?;
         let columns = spec
@@ -288,7 +347,11 @@ impl Route {
             .map(|column| {
                 let mut key = column.key.into_bytes();
                 key.push(b':');
-                Column { key, kind: column.kind, nullable: column.nullable }
+                Column {
+                    key,
+                    kind: column.kind,
+                    nullable: column.nullable,
+                }
             })
             .collect();
         Ok(Route {
@@ -297,7 +360,10 @@ impl Route {
             database: spec.database,
             pool_size: spec.pool_size,
             worker_threads: spec.worker_threads,
-            limits: Limits { max_param_length: spec.max_param_length, max_int_digits: spec.max_int_digits },
+            limits: Limits {
+                max_param_length: spec.max_param_length,
+                max_int_digits: spec.max_int_digits,
+            },
             params: spec.params,
             defaults,
             axes,
@@ -343,11 +409,17 @@ impl Route {
     }
 
     fn case_index(&self, values: &[Value]) -> usize {
-        self.axes.iter().fold(0, |index, axis| index * axis.size() + axis.index(&values[axis.param]))
+        self.axes.iter().fold(0, |index, axis| {
+            index * axis.size() + axis.index(&values[axis.param])
+        })
     }
 
     fn empty(&self) -> Reply {
-        if self.many { Reply::ok(b"[]".to_vec()) } else { Reply::not_found() }
+        if self.many {
+            Reply::ok(b"[]".to_vec())
+        } else {
+            Reply::not_found()
+        }
     }
 
     fn failed(&self, failure: &Failure) -> Reply {
@@ -360,12 +432,28 @@ impl Route {
     }
 
     async fn run(&self, case: &Case, bound: Vec<Bound>) -> Result<Reply, Failure> {
-        let client = self.pool()?.get().await.map_err(|error| Failure::Pool(error.to_string()))?;
+        let client = self
+            .pool()?
+            .get()
+            .await
+            .map_err(|error| Failure::Pool(error.to_string()))?;
         let statement = client.prepare_cached(&case.sql).await?;
-        if statement.params().iter().map(Type::oid).ne(case.binds.iter().map(|bind| bind.oid)) {
-            return Err(Failure::Mismatch("PostgreSQL now expects other parameter types".to_owned()));
+        if statement
+            .params()
+            .iter()
+            .map(Type::oid)
+            .ne(case.binds.iter().map(|bind| bind.oid))
+        {
+            return Err(Failure::Mismatch(
+                "PostgreSQL now expects other parameter types".to_owned(),
+            ));
         }
-        self.check_columns(statement.columns().iter().map(|column| column.type_().oid()))?;
+        self.check_columns(
+            statement
+                .columns()
+                .iter()
+                .map(|column| column.type_().oid()),
+        )?;
 
         let rows = client.query_raw(&statement, bound).await?;
         pin_mut!(rows);
@@ -394,8 +482,18 @@ impl Route {
 
     /// Refuse to read columns whose types changed since the route was declared.
     fn check_columns(&self, mut oids: impl ExactSizeIterator<Item = u32>) -> Result<(), Failure> {
-        let matches = oids.len() == self.columns.len() && self.columns.iter().all(|column| oids.next().is_some_and(|oid| column.kind.reads(oid)));
-        if matches { Ok(()) } else { Err(Failure::Mismatch("PostgreSQL now returns other column types".to_owned())) }
+        let matches = oids.len() == self.columns.len()
+            && self
+                .columns
+                .iter()
+                .all(|column| oids.next().is_some_and(|oid| column.kind.reads(oid)));
+        if matches {
+            Ok(())
+        } else {
+            Err(Failure::Mismatch(
+                "PostgreSQL now returns other column types".to_owned(),
+            ))
+        }
     }
 
     fn write_row(&self, out: &mut Vec<u8>, row: &Row) -> Result<(), Failure> {
@@ -409,7 +507,11 @@ impl Route {
                 Some(Raw(raw)) => write_value(out, column.kind, raw)?,
                 None if column.nullable => out.extend_from_slice(b"null"),
                 // Django-Bolt answers 500 here too: the row fails the response type.
-                None => return Err(Failure::Mismatch(format!("column {position} is NULL and its field is not optional"))),
+                None => {
+                    return Err(Failure::Mismatch(format!(
+                        "column {position} is NULL and its field is not optional"
+                    )));
+                }
             }
         }
         out.push(b'}');
@@ -421,11 +523,16 @@ fn default_of(param: &ParamSpec) -> Result<Option<Value>, String> {
     if param.required {
         return Ok(None);
     }
-    let default = param.default.as_ref().ok_or_else(|| format!("the optional parameter {} has no default", param.name))?;
+    let default = param
+        .default
+        .as_ref()
+        .ok_or_else(|| format!("the optional parameter {} has no default", param.name))?;
     let value = match param.kind {
         ParamKind::Int => default.as_i64().map(Value::Int),
         ParamKind::Str => default.as_str().map(|text| Value::Str(text.to_owned())),
         ParamKind::Bool => default.as_bool().map(Value::Bool),
     };
-    value.map(Some).ok_or_else(|| format!("the default of {} does not have its type", param.name))
+    value
+        .map(Some)
+        .ok_or_else(|| format!("the default of {} does not have its type", param.name))
 }

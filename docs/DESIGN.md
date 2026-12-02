@@ -27,7 +27,7 @@ A route is served by the highest tier that it is eligible for.
 | Tier | Who builds the SQL | Who runs it | Who writes the JSON | Python for each request |
 | --- | --- | --- | --- | --- |
 | `orm` | Django, each request | Django | Django-Bolt (msgspec) | yes |
-| `plan` | captured once | Django's connection | Django-Bolt (msgspec) | yes, but no ORM |
+| `plan` | captured once | a connection of Django, on a thread or on Bolt's event loop | Django-Bolt (msgspec) | yes, but no ORM |
 | `native` | captured once | the Rust executor | the Rust executor | none |
 
 - **`orm`** is the fallback. For a list route it is the function itself,
@@ -141,16 +141,33 @@ This is the trust boundary of quickset. It is deliberately narrow.
 ## What the plan tier does for a request (`tiers.py`)
 
 ```text
-Bolt binds the parameters -> pick the case -> cursor.execute(sql, args) on Django's connection
+Bolt binds the parameters -> pick the case -> run the statement on a connection of Django
     -> Django's converters, if a column has one -> rows keyed by the wire names -> Bolt validates and encodes
 ```
 
-- The handler is a `def` with the name, parameters and response type of the
-  function, so Bolt binds requests and writes OpenAPI exactly as before.
-- It uses `connections[alias].cursor()`, so Django's instrumentation, transactions
-  and test database all apply. Bolt runs it on its ORM thread pool.
+- The handler has the name, parameters and response type of the function, so
+  Bolt binds requests and writes OpenAPI exactly as before.
 - A column that Django converts in Python (a `JSONField`, an integer annotation)
   gets the same converter that the SQL compiler would apply.
+
+The statement runs in one of two ways:
+
+- **On a thread** (every Django-Bolt). The handler is a `def` that uses
+  `connections[alias].cursor()`, so Django's instrumentation, transactions and
+  test database all apply. Bolt runs it on its ORM thread pool.
+- **On Django-Bolt's event loop**, when the project sets
+  `BOLT_ASYNC_ORM_ON_LOOP = True` (master branch). The handler is `async` and
+  sends the statement with `django_bolt.async_orm.fetch`, the function that
+  Django-Bolt uses for its own fixed statements, such as loading the user of a
+  request. Rust sends the query on a pipelined connection that Django opened,
+  and no thread waits for the database. When the loop cannot run a read,
+  `fetch` says so and the handler uses a thread, as Django-Bolt does for its
+  own QuerySets.
+
+The second way is much faster (see [BENCHMARKS.md](BENCHMARKS.md)). On a
+10-row route a request costs 68 µs of server CPU, where plain Django-Bolt uses
+391 µs and the native tier 42 µs. It keeps authentication, guards, the access
+log and OpenAPI.
 
 ## What the native tier does (`native.py`, `native/`)
 

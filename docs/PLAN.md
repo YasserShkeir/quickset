@@ -14,9 +14,10 @@ its name is a working name (see "Open decisions").
 | --- | --- |
 | Capture, purity check, plans with cases | Done, tested |
 | `orm` and `plan` tiers | Done. They run on **released** django-bolt 0.13.0. |
+| `plan` tier on Django-Bolt's event loop | Done. With `BOLT_ASYNC_ORM_ON_LOOP` (django-bolt master), the statement goes out through `async_orm.fetch`, the function Django-Bolt uses for its own fixed statements. |
 | `native` tier (Rust executor) | Done for `int`, `str` and `bool` parameters and for integer, text, bool, `timestamptz`, `date` and `uuid` columns. It needs django-bolt **master**. |
 | `manage.py quickset check` | Done |
-| Test environment (Docker, two django-bolt versions) | Done: `make test` |
+| Test environment (Docker, two django-bolt versions, three runs) | Done: `make test` |
 | Benchmark | Done: `make bench`, results in [BENCHMARKS.md](BENCHMARKS.md) |
 | Packaging and a release | Not started |
 
@@ -33,6 +34,12 @@ Made while building, each open to change:
   Rust toolchain.
 - **The default ceiling is `plan`.** The native tier is opt-in, because a native
   route is not in Django-Bolt's access log or OpenAPI document.
+- **The plan tier on the event loop is the tier to recommend** on a Django-Bolt
+  that has `BOLT_ASYNC_ORM_ON_LOOP`. In the benchmark it removes most of the CPU
+  of a request (391 µs to 68 µs on a 10-row route; the native tier reaches
+  42 µs), and it changes nothing else about the route. The native tier is for
+  the busiest public routes: it needs no Python at all, so one process uses
+  several cores.
 - **Fail closed.** A route that quickset cannot prove safe stays an ordinary
   Django-Bolt route, and says why.
 - **Sample tracing over SQL analysis.** Django itself decides what the SQL is.

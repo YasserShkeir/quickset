@@ -36,7 +36,7 @@ import textwrap
 import uuid
 from collections.abc import Callable, Collection
 from types import ModuleType
-from typing import Any
+from typing import Any, NoReturn
 
 from django.db.models import Manager, Model, QuerySet
 from django.db.models.manager import BaseManager
@@ -330,7 +330,7 @@ class _Checker:
                 "so only a plain immutable constant is allowed",
             )
 
-    def _refuse(self, node: ast.AST, what: str) -> Any:
+    def _refuse(self, node: ast.AST, what: str) -> NoReturn:
         line = getattr(node, "lineno", self._definition.lineno)
         raise NotEligible(
             "not-pure",

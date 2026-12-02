@@ -92,7 +92,11 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
     let month_index = (5 * day_of_year + 2) / 153;
     let day = (day_of_year - (153 * month_index + 2) / 5 + 1) as u32;
-    let month = (if month_index < 10 { month_index + 3 } else { month_index - 9 }) as u32;
+    let month = (if month_index < 10 {
+        month_index + 3
+    } else {
+        month_index - 9
+    }) as u32;
     let year = year_of_era + era * 400 + i64::from(month <= 2);
     (year, month, day)
 }
@@ -192,7 +196,10 @@ mod tests {
         assert_eq!(string("plain"), r#""plain""#);
         assert_eq!(string("a\"b\\c"), r#""a\"b\\c""#);
         assert_eq!(string("\u{8}\t\n\u{c}\r"), r#""\b\t\n\f\r""#);
-        assert_eq!(string("\u{0}\u{1}\u{b}\u{1f}"), r#""\u0000\u0001\u000b\u001f""#);
+        assert_eq!(
+            string("\u{0}\u{1}\u{b}\u{1f}"),
+            r#""\u0000\u0001\u000b\u001f""#
+        );
         // These are copied: the slash, DEL, and each character that is not ASCII.
         assert_eq!(string("/\u{7f}é\u{2028}😀"), "\"/\u{7f}é\u{2028}😀\"");
     }
@@ -201,16 +208,28 @@ mod tests {
     fn a_timestamp_has_six_digits_of_microseconds_or_none() {
         assert_eq!(timestamp(0).unwrap(), r#""2000-01-01T00:00:00Z""#);
         assert_eq!(timestamp(1).unwrap(), r#""2000-01-01T00:00:00.000001Z""#);
-        assert_eq!(timestamp(120_000).unwrap(), r#""2000-01-01T00:00:00.120000Z""#);
+        assert_eq!(
+            timestamp(120_000).unwrap(),
+            r#""2000-01-01T00:00:00.120000Z""#
+        );
         assert_eq!(timestamp(-1).unwrap(), r#""1999-12-31T23:59:59.999999Z""#);
-        assert_eq!(timestamp(849_522_600_000_000).unwrap(), r#""2026-12-02T10:30:00Z""#);
+        assert_eq!(
+            timestamp(849_522_600_000_000).unwrap(),
+            r#""2026-12-02T10:30:00Z""#
+        );
     }
 
     #[test]
     fn a_timestamp_outside_the_years_of_python_is_an_error() {
         // 0001-01-01T00:00:00Z and 9999-12-31T23:59:59.999999Z
-        assert_eq!(timestamp(-63_082_281_600_000_000).unwrap(), r#""0001-01-01T00:00:00Z""#);
-        assert_eq!(timestamp(252_455_615_999_999_999).unwrap(), r#""9999-12-31T23:59:59.999999Z""#);
+        assert_eq!(
+            timestamp(-63_082_281_600_000_000).unwrap(),
+            r#""0001-01-01T00:00:00Z""#
+        );
+        assert_eq!(
+            timestamp(252_455_615_999_999_999).unwrap(),
+            r#""9999-12-31T23:59:59.999999Z""#
+        );
         assert_eq!(timestamp(-63_082_281_600_000_001), Err(OutOfRange));
         assert_eq!(timestamp(252_455_616_000_000_000), Err(OutOfRange));
         assert_eq!(timestamp(i64::MAX), Err(OutOfRange));
@@ -231,7 +250,13 @@ mod tests {
     #[test]
     fn a_uuid_is_lower_case_with_hyphens() {
         let mut out = Vec::new();
-        write_uuid(&mut out, &[0xAB, 0xCD, 0xEF, 0xAB, 0xCD, 0xEF, 0xAB, 0xCD, 0xEF, 0xAB, 0xCD, 0xEF, 0xAB, 0xCD, 0xEF, 0xAB]);
+        write_uuid(
+            &mut out,
+            &[
+                0xAB, 0xCD, 0xEF, 0xAB, 0xCD, 0xEF, 0xAB, 0xCD, 0xEF, 0xAB, 0xCD, 0xEF, 0xAB, 0xCD,
+                0xEF, 0xAB,
+            ],
+        );
         assert_eq!(out, br#""abcdefab-cdef-abcd-efab-cdefabcdefab""#);
     }
 

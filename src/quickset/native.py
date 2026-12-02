@@ -118,6 +118,7 @@ def build_handler(name: str, params: Sequence[ParamSpec], shape: Shape, plan: Pl
             raise NotEligible(
                 "db-unreachable", f"cannot connect to the database to check the statements: {exc}"
             ) from exc
+        _check_encoding(connection)
         cases, column_oids = _describe_cases(connection, params, plan, accepted)
     finally:
         connection.close()
@@ -298,6 +299,21 @@ def _param_spec(spec: ParamSpec) -> dict[str, Any]:
 
 # ---------------------------------------------------------------------------
 # Checks that ask PostgreSQL
+
+
+def _check_encoding(connection: BaseDatabaseWrapper) -> None:
+    """Refuse a database whose text is not UTF-8.
+
+    The executor copies the bytes of a text column into the JSON. Only UTF-8
+    text is valid there. psycopg would decode any other encoding first.
+    """
+    with connection.cursor() as cursor:
+        cursor.execute("SHOW server_encoding")
+        (encoding,) = cursor.fetchone()
+    if encoding != "UTF8":
+        raise NotEligible(
+            "db-encoding", f"the database encoding is {encoding}; the native executor needs UTF8"
+        )
 
 
 def _describe_cases(

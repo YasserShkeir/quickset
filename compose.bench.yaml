@@ -1,0 +1,9 @@
+# Extra settings for `make bench`, on top of compose.yaml.
+#
+# PostgreSQL gets its own CPUs, so that it does not share them with the server
+# (CPUs 0 to 3) and the load generator (CPUs 4 and 5) of bench/run.py. The
+# default needs a Docker with 11 CPUs: set QUICKSET_DB_CPUS on another machine,
+# and pass --server-cpus and --load-cpus to bench/run.py to match.
+services:
+  db:
+    cpuset: "${QUICKSET_DB_CPUS:-6-10}"

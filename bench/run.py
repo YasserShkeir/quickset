@@ -20,6 +20,7 @@ import json
 import os
 import platform
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -81,7 +82,12 @@ class Measurement:
     p50_ms: float
     p99_ms: float
     cpu_us_per_request: float
-    errors: int
+    # The slowest and the fastest run. The figures above are of the median run.
+    lowest_requests_per_second: float
+    highest_requests_per_second: float
+    # Over every run of the route, not only the median one.
+    bad_responses: int
+    socket_errors: int
 
 
 # ---------------------------------------------------------------------------
@@ -153,13 +159,25 @@ def seed() -> None:
 class Server:
     """One `runbolt` process, with one server process inside."""
 
-    def __init__(self, env: dict[str, str]) -> None:
+    def __init__(self, env: dict[str, str], log: Path, cpus: str) -> None:
+        self.log = log
         self.process = subprocess.Popen(
-            [sys.executable, "bench/manage.py", "runbolt", "--host", HOST, "--port", str(PORT), "--no-admin"],
+            [
+                *pinned(cpus),
+                sys.executable,
+                "bench/manage.py",
+                "runbolt",
+                "--host",
+                HOST,
+                "--port",
+                str(PORT),
+                "--no-admin",
+            ],
             cwd=ROOT,
             env={**os.environ, **env},
             stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
+            # A file, not a pipe: nobody reads a pipe here, and a full one would stall the server.
+            stderr=log.open("w"),
         )
         self._wait_until_ready()
 
@@ -167,7 +185,7 @@ class Server:
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
             if self.process.poll() is not None:
-                raise RuntimeError(f"runbolt stopped:\n{self.process.stderr.read().decode(errors='replace')}")
+                raise RuntimeError(f"runbolt stopped:\n{self.log.read_text(errors='replace')}")
             try:
                 fetch("/bolt/detail/1")
             except (urllib.error.URLError, ConnectionError):
@@ -216,22 +234,43 @@ def fetch(path: str) -> tuple[int, bytes]:
 # The load
 
 
-def wrk(url: str, seconds: int, connections: int, threads: int) -> tuple[float, float, float, int, int]:
-    """Run wrk once. Return requests/s, p50 ms, p99 ms, the request count and the error count."""
+def pinned(cpus: str) -> list[str]:
+    """Return the command prefix that keeps a process on the CPUs ``cpus``, for example ``4-5``.
+
+    The server, the load generator and the database each get their own CPUs,
+    so that they do not take time from each other. An empty value pins nothing.
+    """
+    return ["taskset", "-c", cpus] if cpus and shutil.which("taskset") else []
+
+
+def wrk(url: str, args: argparse.Namespace, seconds: int) -> tuple[float, float, float, int, int, int]:
+    """Run wrk once.
+
+    Return requests/s, p50 ms, p99 ms, the request count, the responses that
+    were not 2xx or 3xx, and the socket errors (connect, read, write, timeout).
+    """
     output = subprocess.run(
-        ["wrk", f"-t{threads}", f"-c{connections}", f"-d{seconds}s", "--latency", url],
+        [
+            *pinned(args.load_cpus),
+            "wrk",
+            f"-t{args.threads}",
+            f"-c{args.connections}",
+            f"-d{seconds}s",
+            "--latency",
+            url,
+        ],
         capture_output=True,
         text=True,
         check=True,
     ).stdout
     rate = float(re.search(r"Requests/sec:\s+([\d.]+)", output).group(1))
     requests = int(re.search(r"(\d+) requests in", output).group(1))
-    errors = sum(int(count) for count in re.findall(r"Non-2xx or 3xx responses: (\d+)", output))
-    errors += sum(
+    bad_status = sum(int(count) for count in re.findall(r"Non-2xx or 3xx responses: (\d+)", output))
+    socket_errors = sum(
         sum(map(int, found))
         for found in re.findall(r"connect (\d+), read (\d+), write (\d+), timeout (\d+)", output)
     )
-    return rate, latency(output, "50%"), latency(output, "99%"), requests, errors
+    return rate, latency(output, "50%"), latency(output, "99%"), requests, bad_status, socket_errors
 
 
 def latency(output: str, percentile: str) -> float:
@@ -241,15 +280,24 @@ def latency(output: str, percentile: str) -> float:
 
 def measure(server: Server, workload: Workload, variant: Variant, args: argparse.Namespace) -> Measurement:
     url = BASE + variant.prefix + workload.path
-    wrk(url, 2, args.connections, args.threads)  # warm up: connections, prepared statements, caches
+    wrk(url, args, seconds=2)  # warm up: connections, prepared statements, caches
     runs = []
     for _ in range(args.runs):
         cpu_before = server.cpu_seconds()
-        rate, p50, p99, requests, errors = wrk(url, args.seconds, args.connections, args.threads)
+        rate, p50, p99, requests, bad_status, socket_errors = wrk(url, args, args.seconds)
         cpu = server.cpu_seconds() - cpu_before
-        runs.append((rate, p50, p99, cpu / requests * 1e6, errors))
+        runs.append((rate, p50, p99, cpu / requests * 1e6, bad_status, socket_errors))
+    rates = sorted(run[0] for run in runs)
     median = sorted(runs)[len(runs) // 2]
-    return Measurement(workload.name, variant.name, *median[:4], errors=sum(run[4] for run in runs))
+    return Measurement(
+        workload.name,
+        variant.name,
+        *median[:4],
+        lowest_requests_per_second=rates[0],
+        highest_requests_per_second=rates[-1],
+        bad_responses=sum(run[4] for run in runs),
+        socket_errors=sum(run[5] for run in runs),
+    )
 
 
 def check_same_bytes(reference: dict[str, bytes], variant: Variant) -> None:
@@ -287,10 +335,11 @@ def conditions(args: argparse.Namespace) -> dict[str, str]:
         "django-bolt": f"{version_of('django-bolt')} at {os.environ.get('BOLT_MASTER_REF', 'unknown')[:12]} (master)",
         "msgspec": msgspec.__version__,
         "psycopg": psycopg.__version__,
-        "server": "runbolt, 1 process; native executor with 2 threads and 8 connections",
-        "database": f"PostgreSQL in a second container, {ARTICLES} articles",
-        "load": f"wrk in the server's container, {args.threads} threads, {args.connections} connections, "
-        f"{args.seconds} s for each run, median of {args.runs} runs",
+        "server": f"runbolt, 1 process, on CPUs {args.server_cpus or 'any'}; "
+        "native executor with 2 threads and 8 connections",
+        "database": f"PostgreSQL 17 in a second container, on its own CPUs (compose.yaml), {ARTICLES} articles",
+        "load": f"wrk in the server's container, on CPUs {args.load_cpus or 'any'}, {args.threads} threads, "
+        f"{args.connections} connections, {args.seconds} s for each run, median of {args.runs} runs",
         "access log": "off for every variant",
     }
 
@@ -304,11 +353,14 @@ def markdown(measurements: list[Measurement], facts: dict[str, str]) -> str:
         rows = [m for m in measurements if m.workload == workload.name]
         base = next(m for m in rows if m.variant == VARIANTS[0].name)
         lines += ["", f"## {workload.title}", "", f"`GET {workload.path}`", ""]
-        lines += ["| Variant | Requests/s | vs Django-Bolt | p50 | p99 | Server CPU per request |"]
-        lines += ["| --- | ---: | ---: | ---: | ---: | ---: |"]
+        lines += [
+            "| Variant | Requests/s | Slowest to fastest run | vs Django-Bolt | p50 | p99 | Server CPU per request |"
+        ]
+        lines += ["| --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
         for m in rows:
             lines.append(
                 f"| {titles[m.variant]} | {m.requests_per_second:,.0f} "
+                f"| {m.lowest_requests_per_second:,.0f} to {m.highest_requests_per_second:,.0f} "
                 f"| {m.requests_per_second / base.requests_per_second:.2f}x "
                 f"| {m.p50_ms:.2f} ms | {m.p99_ms:.2f} ms | {m.cpu_us_per_request:,.0f} µs |"
             )
@@ -320,16 +372,20 @@ def main() -> None:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("--seconds", type=int, default=8, help="the length of each run")
-    parser.add_argument("--runs", type=int, default=3, help="runs for each route; the median is reported")
+    parser.add_argument("--runs", type=int, default=5, help="runs for each route; the median is reported")
     parser.add_argument("--connections", type=int, default=64)
     parser.add_argument("--threads", type=int, default=2, help="the threads of wrk")
+    parser.add_argument("--server-cpus", default="0-3", help="the CPUs of the server; empty to pin nothing")
+    parser.add_argument("--load-cpus", default="4-5", help="the CPUs of wrk; empty to pin nothing")
     args = parser.parse_args()
 
     prepare_database()
     measurements: list[Measurement] = []
     reference: dict[str, bytes] = {}
-    for env in dict.fromkeys(variant.env for variant in VARIANTS):
-        server = Server(dict(env))
+    results = ROOT / "bench" / "results"
+    results.mkdir(exist_ok=True)
+    for number, env in enumerate(dict.fromkeys(variant.env for variant in VARIANTS)):
+        server = Server(dict(env), results / f"server-{number}.log", args.server_cpus)
         try:
             for variant in (variant for variant in VARIANTS if variant.env == env):
                 check_same_bytes(reference, variant)
@@ -339,15 +395,23 @@ def main() -> None:
                     print(
                         f"{workload.name:7} {variant.name:10} {measurement.requests_per_second:>9,.0f} req/s  "
                         f"p50 {measurement.p50_ms:6.2f} ms  p99 {measurement.p99_ms:7.2f} ms  "
-                        f"cpu {measurement.cpu_us_per_request:6.0f} us/req  errors {measurement.errors}",
+                        f"cpu {measurement.cpu_us_per_request:6.0f} us/req  "
+                        f"bad responses {measurement.bad_responses}  socket errors {measurement.socket_errors}",
                         flush=True,
                     )
         finally:
             server.stop()
+        problems = [line for line in server.log.read_text(errors="replace").splitlines() if "ERROR" in line]
+        if problems:
+            print(
+                f"{len(problems)} error line(s) in {server.log.name}, the first:\n  {problems[0]}", flush=True
+            )
+
+    bad = sum(measurement.bad_responses for measurement in measurements)
+    if bad:
+        raise SystemExit(f"{bad} response(s) were not 2xx. The numbers of this run are not valid.")
 
     facts = conditions(args)
-    results = ROOT / "bench" / "results"
-    results.mkdir(exist_ok=True)
     (results / "latest.json").write_text(
         json.dumps({"conditions": facts, "measurements": [asdict(m) for m in measurements]}, indent=2) + "\n"
     )

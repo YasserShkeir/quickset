@@ -23,14 +23,17 @@ test-master: ## Tests against django-bolt master (every tier, with the native ex
 test-master-loop: ## The same, with Django-Bolt reading on its event loop (BOLT_ASYNC_ORM_ON_LOOP)
 	$(COMPOSE) run --rm -e QUICKSET_TEST_ON_LOOP=1 dev scripts/in-container master pytest $(ARGS)
 
-bench: ## Run the benchmark and print the table
-	$(RUN) master python bench/run.py $(ARGS)
+bench: ## Run the benchmark (about 12 minutes) and draw the charts
+	$(COMPOSE) -f compose.yaml -f compose.bench.yaml run --rm dev scripts/in-container master python bench/run.py $(ARGS)
+	$(RUN) released python bench/chart.py
 
-lint: ## Lint, check the format and the types
+lint: ## Lint, check the format and the types, in Python and in Rust
 	$(RUN) released sh -c "ruff check . && ruff format --check . && mypy"
+	$(COMPOSE) run --rm dev sh -c "cd native && cargo fmt --check && cargo clippy --release -- -D warnings"
 
-format: ## Format the Python code
+format: ## Format the Python and the Rust code
 	$(RUN) released ruff format .
+	$(COMPOSE) run --rm dev sh -c "cd native && cargo fmt"
 
 shell: ## Open a shell in the dev container (master environment)
 	$(RUN) master bash

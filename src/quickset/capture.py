@@ -380,4 +380,5 @@ def _internal_type(field: Any) -> str:
     """Return the internal type of a field. A relation gives the type of its target."""
     while getattr(field, "target_field", None) is not None and field.target_field is not field:
         field = field.target_field
-    return field.get_internal_type()
+    internal_type: str = field.get_internal_type()
+    return internal_type

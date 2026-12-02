@@ -8,7 +8,9 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
-use deadpool_postgres::{Config, ManagerConfig, Pool, PoolConfig, RecyclingMethod, Runtime as PoolRuntime, Timeouts};
+use deadpool_postgres::{
+    Config, ManagerConfig, Pool, PoolConfig, RecyclingMethod, Runtime as PoolRuntime, Timeouts,
+};
 use tokio::runtime::Runtime;
 use tokio_postgres::NoTls;
 
@@ -35,7 +37,9 @@ pub fn runtime(worker_threads: usize) -> &'static Runtime {
 
 /// The pool of one database. Routes that read the same database share it.
 pub fn pool(database: &DatabaseSpec, size: usize) -> Result<Pool, String> {
-    let mut pools = POOLS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut pools = POOLS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let pools = pools.get_or_insert_with(HashMap::new);
     if let Some(pool) = pools.get(database) {
         return Ok(pool.clone());
@@ -55,7 +59,9 @@ fn create_pool(database: &DatabaseSpec, size: usize) -> Result<Pool, String> {
     // The session settings that Django gives its own connections.
     config.options = Some(database.options.clone());
     config.application_name = Some(database.application_name.clone());
-    config.manager = Some(ManagerConfig { recycling_method: RecyclingMethod::Fast });
+    config.manager = Some(ManagerConfig {
+        recycling_method: RecyclingMethod::Fast,
+    });
     let mut pool_config = PoolConfig::new(size.max(1));
     pool_config.timeouts = Timeouts {
         wait: Some(CONNECTION_TIMEOUT),
@@ -70,7 +76,9 @@ fn create_pool(database: &DatabaseSpec, size: usize) -> Result<Pool, String> {
 
 /// Close every pool. The next request opens new connections.
 pub fn shutdown() {
-    let mut pools = POOLS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut pools = POOLS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     if let Some(pools) = pools.take() {
         for pool in pools.values() {
             pool.close();

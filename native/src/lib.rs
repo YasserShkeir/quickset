@@ -33,7 +33,11 @@ unsafe extern "C" fn call_route(
     // SAFETY: `make_handler` puts a leaked `Route` in `ctx`, so it lives for
     // the whole process. Django-Bolt passes the arguments of one call.
     let route: &'static Route = unsafe { &*ctx.cast::<Route>() };
-    unsafe { abi::serve(request, complete, token, |request, responder| route.handle(request, responder)) };
+    unsafe {
+        abi::serve(request, complete, token, |request, responder| {
+            route.handle(request, responder)
+        })
+    };
 }
 
 /// Build the handler of one route from its JSON specification.
@@ -42,9 +46,11 @@ unsafe extern "C" fn call_route(
 /// the process ends, as the contract of a native route requires.
 #[pyfunction]
 fn make_handler(py: Python<'_>, spec: &str) -> PyResult<Py<PyAny>> {
-    let spec = serde_json::from_str(spec).map_err(|error| PyValueError::new_err(format!("bad route specification: {error}")))?;
+    let spec = serde_json::from_str(spec)
+        .map_err(|error| PyValueError::new_err(format!("bad route specification: {error}")))?;
     let route = Route::new(spec).map_err(PyValueError::new_err)?;
-    let name = CString::new(route.name()).map_err(|_| PyValueError::new_err("the route name has a NUL byte"))?;
+    let name = CString::new(route.name())
+        .map_err(|_| PyValueError::new_err("the route name has a NUL byte"))?;
 
     let route: &'static Route = Box::leak(Box::new(route));
     let handler: &'static HandlerV1 = Box::leak(Box::new(HandlerV1::new(
@@ -54,10 +60,17 @@ fn make_handler(py: Python<'_>, spec: &str) -> PyResult<Py<PyAny>> {
     )));
     // SAFETY: the handler is leaked, and the capsule name is a static C string.
     unsafe {
-        let capsule = pyo3::ffi::PyCapsule_New(std::ptr::from_ref(handler).cast_mut().cast(), CAPSULE_NAME.as_ptr(), None);
+        let capsule = pyo3::ffi::PyCapsule_New(
+            std::ptr::from_ref(handler).cast_mut().cast(),
+            CAPSULE_NAME.as_ptr(),
+            None,
+        );
         Ok(Bound::from_owned_ptr_or_err(py, capsule)?.unbind())
     }
 }
+
+/// What `call` gives Python: the status, the headers and the body.
+type CallResult = (u16, Vec<(String, String)>, Py<PyBytes>);
 
 struct Completed {
     status: u16,
@@ -109,15 +122,20 @@ fn call(
     path_params: Vec<(String, String)>,
     method: &str,
     timeout: f64,
-) -> PyResult<(u16, Vec<(String, String)>, Py<PyBytes>)> {
+) -> PyResult<CallResult> {
     // SAFETY: the capsule is alive while it is bound.
     let handler = unsafe {
         if pyo3::ffi::PyCapsule_IsValid(capsule.as_ptr(), CAPSULE_NAME.as_ptr()) != 1 {
-            return Err(PyTypeError::new_err("expected a django_bolt.native_handler.v1 capsule"));
+            return Err(PyTypeError::new_err(
+                "expected a django_bolt.native_handler.v1 capsule",
+            ));
         }
-        &*pyo3::ffi::PyCapsule_GetPointer(capsule.as_ptr(), CAPSULE_NAME.as_ptr()).cast::<HandlerV1>()
+        &*pyo3::ffi::PyCapsule_GetPointer(capsule.as_ptr(), CAPSULE_NAME.as_ptr())
+            .cast::<HandlerV1>()
     };
-    let entry = handler.call.ok_or_else(|| PyValueError::new_err("the handler has no call function"))?;
+    let entry = handler
+        .call
+        .ok_or_else(|| PyValueError::new_err("the handler has no call function"))?;
     let context = handler.ctx as usize;
 
     let received = py.detach(move || {
@@ -150,9 +168,17 @@ fn call(
     });
 
     match received {
-        Ok(Some(completed)) => Ok((completed.status, completed.headers, PyBytes::new(py, &completed.body).unbind())),
-        Ok(None) => Err(PyRuntimeError::new_err("the handler completed without a response")),
-        Err(_) => Err(PyTimeoutError::new_err("the handler did not complete in time")),
+        Ok(Some(completed)) => Ok((
+            completed.status,
+            completed.headers,
+            PyBytes::new(py, &completed.body).unbind(),
+        )),
+        Ok(None) => Err(PyRuntimeError::new_err(
+            "the handler completed without a response",
+        )),
+        Err(_) => Err(PyTimeoutError::new_err(
+            "the handler did not complete in time",
+        )),
     }
 }
 
@@ -175,7 +201,9 @@ fn encode_string<'py>(py: Python<'py>, text: &str) -> Bound<'py, PyBytes> {
 #[pyfunction]
 fn encode_timestamptz(py: Python<'_>, micros: i64) -> Option<Bound<'_, PyBytes>> {
     let mut out = Vec::with_capacity(34);
-    json::write_timestamptz(&mut out, micros).ok().map(|()| PyBytes::new(py, &out))
+    json::write_timestamptz(&mut out, micros)
+        .ok()
+        .map(|()| PyBytes::new(py, &out))
 }
 
 /// Write a `date` (days since 2000-01-01) as the executor writes it, or `None`
@@ -183,7 +211,9 @@ fn encode_timestamptz(py: Python<'_>, micros: i64) -> Option<Bound<'_, PyBytes>>
 #[pyfunction]
 fn encode_date(py: Python<'_>, days: i32) -> Option<Bound<'_, PyBytes>> {
     let mut out = Vec::with_capacity(12);
-    json::write_date(&mut out, days).ok().map(|()| PyBytes::new(py, &out))
+    json::write_date(&mut out, days)
+        .ok()
+        .map(|()| PyBytes::new(py, &out))
 }
 
 #[pymodule]

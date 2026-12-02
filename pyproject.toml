@@ -65,6 +65,10 @@ select = [
 # message string, and a wrapped message is harder to search for.
 ignore = ["E501"]
 
+[tool.ruff.format]
+# A code example in a document keeps the alignment that its author gave it.
+exclude = ["*.md"]
+
 [tool.ruff.lint.per-file-ignores]
 # A test asserts, and reads private names to check them.
 "tests/**" = ["B011"]
@@ -74,6 +78,8 @@ python_version = "3.12"
 files = ["src/quickset"]
 strict = true
 warn_unused_ignores = true
+# Django and Django-Bolt ship no types here, so their classes are Any.
+disallow_subclassing_any = false
 
 [[tool.mypy.overrides]]
 module = ["django.*", "django_bolt.*", "psycopg.*", "quickset_native"]

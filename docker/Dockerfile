@@ -69,4 +69,8 @@ RUN uv venv --python /usr/local/bin/python3 /opt/venvs/master \
     && cd / \
     && rm -rf /tmp/bolt /tmp/wheels "${CARGO_HOME}/registry" "${CARGO_HOME}/git"
 
+# For `make lint`. They are added last, so that a change here does not build
+# django-bolt again.
+RUN rustup component add rustfmt clippy
+
 WORKDIR /app

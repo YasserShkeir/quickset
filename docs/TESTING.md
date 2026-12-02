@@ -5,8 +5,8 @@ Nothing is published on a host port.
 
 ```bash
 make build           # once: builds the image, and compiles django-bolt from source (10 to 15 minutes)
-make test            # every test, in both environments
-make bench           # the benchmark; writes bench/results/latest.md
+make test            # every test, in all three runs (see below)
+make bench           # the benchmark and its charts; about 15 minutes
 make lint            # ruff, the format check and mypy
 make shell           # a shell in the container
 make clean           # remove the containers, the volumes and the image
@@ -14,15 +14,18 @@ make clean           # remove the containers, the volumes and the image
 
 Pass arguments to pytest with `ARGS`: `make test-master ARGS="tests/test_parity.py -k fuzz"`.
 
-## Two environments, one image
+## Three runs, one image
 
 The image has two Python environments, because quickset must work with the
 Django-Bolt that people can install today and with the one that has native routes.
 
-| Environment | django-bolt | Tiers that can run | Command |
-| --- | --- | --- | --- |
-| `released` | 0.13.0 from PyPI | `orm`, `plan` | `make test-released` |
-| `master` | built from the pinned commit `f42ed9e` (2026-11-29) | `orm`, `plan`, `native` | `make test-master` |
+| Run | django-bolt | Tiers that can run | Command | Tests |
+| --- | --- | --- | --- | --- |
+| `released` | 0.13.0 from PyPI | `orm`, `plan` | `make test-released` | 259 pass, 20 skip |
+| `master` | built from the pinned commit `f42ed9e` (2026-11-29) | `orm`, `plan`, `native` | `make test-master` | 278 pass, 1 skips |
+| `master`, reads on the event loop | the same, with `BOLT_ASYNC_ORM_ON_LOOP = True` | the same; the `plan` tier reads on the event loop | `make test-master-loop` | 279 pass |
+
+`make test` runs all three. The counts are from 2026-12-02.
 
 The versions are arguments at the top of `docker/Dockerfile`. `native/Cargo.toml`
 takes `bolt-native-abi` from the same commit: change both together.
@@ -33,6 +36,10 @@ the first build is slow.
 
 PostgreSQL 17 runs in a second container with its data in memory.
 
+`make bench` adds `compose.bench.yaml`, which gives PostgreSQL its own CPUs.
+It needs a Docker with 11 CPUs. On another machine, set `QUICKSET_DB_CPUS`, and
+pass `--server-cpus` and `--load-cpus` to `bench/run.py`.
+
 ## What is tested
 
 | File | What it checks | Needs |
@@ -40,7 +47,7 @@ PostgreSQL 17 runs in a second container with its data in memory.
 | `tests/test_params.py` | Which signatures are accepted, and the reason for each refusal | nothing |
 | `tests/test_purity.py` | Which functions may be captured: 9 accepted, 17 refused, each refusal with its reason | Django |
 | `tests/test_capture.py` | The statements and ranges of a plan, where each parameter is bound, column descriptions | PostgreSQL |
-| `tests/test_tiers.py` | The tier of each route in `tests/routes.py`, `tier=`, `require=`, the setting | PostgreSQL |
+| `tests/test_tiers.py` | The tier of each route in `tests/routes.py`, `tier=`, `require=`, the setting, and that the plan tier really reads on the event loop | PostgreSQL |
 | `tests/test_parity.py` | **Every tier answers a request with the same bytes** | PostgreSQL |
 | `tests/test_native.py` | When a route may be native; the executor without a server; its JSON against msgspec | `master` |
 | `tests/test_command.py` | `manage.py quickset check` | PostgreSQL |
@@ -55,7 +62,7 @@ the status, the content type and the body.
 
 The `orm` tier is the reference. It is plain Django-Bolt.
 
-- About 130 fixed URLs: the ends of each integer range, every way to write a
+- About 150 fixed URLs: the ends of each integer range, every way to write a
   bool, text that JSON must escape, bad escapes, repeated keys, values over the
   length limit, missing values.
 - Seven property tests (Hypothesis) that generate ints, text, bools and raw
