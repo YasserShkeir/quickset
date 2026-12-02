@@ -165,6 +165,12 @@ GET /search                              orm     blog.api.search
 
 ## Measured
 
+<p align="center"><img src="docs/assets/demo.gif" width="880" alt="A terminal recording. One Django-Bolt server on its master branch serves one route three ways. wrk measures plain Django-Bolt with event-loop reads at about 4,300 requests a second, the plan tier of quickset at about 17,000 and the native tier at about 63,000. Then curl and sha256sum show that all three return the same bytes."></p>
+
+The recording is `bench/demo.sh`, as it ran: one server, single runs of three
+seconds. The tables below are the medians of five runs of eight seconds each,
+so their figures are a little lower.
+
 <!-- benchmark:start -->
 Requests per second, and the server's CPU time for one request, on
 Django-Bolt's master branch:
