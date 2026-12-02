@@ -34,6 +34,9 @@ handler that returns a QuerySet. The only change is the decorator:
 pip install django-quickset
 ```
 
+The development version installs from this repository:
+`pip install "django-quickset @ git+https://github.com/YasserShkeir/quickset"`.
+
 Add `"quickset"` to `INSTALLED_APPS`, for the command
 `python manage.py quickset check`. It needs Python 3.12 or later and Django 5.2
 or later. PostgreSQL is the only database that is tested.
