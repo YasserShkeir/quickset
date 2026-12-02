@@ -218,7 +218,8 @@ def card(results: dict) -> str:
         text(
             MARGIN,
             footer_y,
-            "The Python tier reads on the event loop of Django-Bolt's master branch. A comparison on one machine.",
+            "Python tier: on Django-Bolt's event loop (master branch). "
+            f"Django-Bolt alone with it: {measured['bolt-loop']:,.0f}.",
             size=19,
             fill=MUTED,
         ),
