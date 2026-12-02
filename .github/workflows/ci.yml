@@ -1,0 +1,153 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  # publish.yml runs these jobs before it uploads a release.
+  workflow_call:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Keep these three in step with docker/Dockerfile and docs/TESTING.md.
+  RUST_VERSION: "1.99.1"
+  BOLT_RELEASED_VERSION: "0.13.0"
+  BOLT_MASTER_REF: f42ed9e45250bf4de31aa117683aed0558c3991e
+  # Where tests/project/settings.py finds the database of the `postgres` service.
+  QUICKSET_DB_HOST: 127.0.0.1
+  TEST_REQUIREMENTS: >-
+    psycopg[binary]>=3.3 msgspec>=0.20 pytest>=9.0 pytest-django>=4.9 hypothesis>=6.140
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Install what `make lint` uses
+        run: pip install -r docker/requirements-test.txt "django-bolt==${BOLT_RELEASED_VERSION}"
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: mypy
+
+  rust:
+    name: Rust (format, clippy, unit tests)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: native
+    steps:
+      - uses: actions/checkout@v7
+      # PyO3 reads the interpreter when it builds, and the unit tests link to it.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Install Rust ${{ env.RUST_VERSION }}
+        run: |
+          rustup toolchain install "${RUST_VERSION}" --profile minimal --component rustfmt,clippy
+          rustup default "${RUST_VERSION}"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native
+      - run: cargo fmt --check
+      - run: cargo clippy --release -- -D warnings
+      - run: cargo test --release
+
+  test-released:
+    name: Test (Python ${{ matrix.python }}, Django ${{ matrix.django }}, django-bolt from PyPI)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { python: "3.12", django: "5.2" }
+          - { python: "3.13", django: "6.0" }
+          - { python: "3.13", django: "6.1" }
+          - { python: "3.14", django: "6.1" }
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: quickset
+          POSTGRES_PASSWORD: quickset
+          POSTGRES_DB: quickset
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U quickset"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install
+        run: pip install "Django~=${{ matrix.django }}.0" "django-bolt==${BOLT_RELEASED_VERSION}" ${TEST_REQUIREMENTS}
+      # The Python tiers. The tests of the native tier are skipped here.
+      - run: pytest
+
+  test-master:
+    name: Test (django-bolt master, every tier)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: quickset
+          POSTGRES_PASSWORD: quickset
+          POSTGRES_DB: quickset
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U quickset"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Install Rust ${{ env.RUST_VERSION }}
+        run: |
+          rustup toolchain install "${RUST_VERSION}" --profile minimal
+          rustup default "${RUST_VERSION}"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native
+      # Building django-bolt takes about ten minutes, so its wheel is kept
+      # until BOLT_MASTER_REF changes.
+      - name: Look for the django-bolt wheel of this commit
+        id: bolt
+        uses: actions/cache@v6
+        with:
+          path: wheelhouse
+          key: django-bolt-${{ env.BOLT_MASTER_REF }}-py313-${{ runner.os }}-${{ runner.arch }}
+      - name: Build django-bolt from its master branch
+        if: steps.bolt.outputs.cache-hit != 'true'
+        run: >-
+          pip wheel "django-bolt @ git+https://github.com/dj-bolt/django-bolt@${BOLT_MASTER_REF}"
+          --no-deps --wheel-dir wheelhouse
+      - name: Install django-bolt, the test requirements and the native executor
+        run: |
+          pip install wheelhouse/*.whl "Django~=6.1.0" ${TEST_REQUIREMENTS}
+          pip install ./native
+      - name: Every tier
+        run: pytest
+      - name: Every tier, with reads on Django-Bolt's event loop
+        run: pytest
+        env:
+          QUICKSET_TEST_ON_LOOP: "1"

@@ -1,0 +1,30 @@
+# The example: PostgreSQL, and one Django-Bolt server with quickset.
+#
+#   docker compose up --build         (in examples/blog)
+#   curl "http://127.0.0.1:8000/articles?min_score=95"
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: blog
+      POSTGRES_PASSWORD: blog
+      POSTGRES_DB: blog
+    # The data is made again by `manage.py seed`, so it is kept in memory.
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U blog"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  web:
+    build:
+      context: ../..
+      dockerfile: examples/blog/Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      # Only on this machine.
+      - "127.0.0.1:8000:8000"

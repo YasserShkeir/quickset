@@ -1,0 +1,48 @@
+name: Bug report
+description: Something answers wrongly, fails, or is refused when it should not be.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for the report. The rule of quickset is that a request gets the same
+        answer from every tier. If you saw another answer, say so first: it goes to
+        the front of the queue.
+
+        A vulnerability does not belong here. Please report it in private:
+        https://github.com/YasserShkeir/quickset/security/advisories/new
+  - type: checkboxes
+    id: different-answer
+    attributes:
+      label: Did a request get a different answer than the plain Django-Bolt route gives?
+      options:
+        - label: "Yes: another status, another body, or other rows"
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: route
+    attributes:
+      label: The route
+      description: The function, its decorator and its response Struct. Remove anything private.
+      render: python
+    validations:
+      required: true
+  - type: textarea
+    id: check
+    attributes:
+      label: The output of `python manage.py quickset check`
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: quickset, django-bolt (a release, or the commit of master), Django, Python, PostgreSQL
+      placeholder: quickset 0.1.0, django-bolt 0.13.0, Django 6.1, Python 3.13, PostgreSQL 17
+    validations:
+      required: true

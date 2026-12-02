@@ -1,26 +1,31 @@
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling", "hatch-fancy-pypi-readme>=24.1"]
 build-backend = "hatchling.build"
 
 [project]
 name = "django-quickset"
-dynamic = ["version"]
-description = "Serve a Django-Bolt QuerySet route from SQL captured once: on Django's connection, or in Rust."
-readme = "README.md"
+dynamic = ["version", "readme"]
+description = "Serve a Django-Bolt read route from SQL captured once, in Python or from Rust, with the same response as before."
 requires-python = ">=3.12"
 license = "MIT"
+license-files = ["LICENSE"]
 authors = [{ name = "Yasser Shkeir" }]
-keywords = ["django", "django-bolt", "queryset", "performance", "rust", "postgresql"]
+keywords = ["django", "django-bolt", "queryset", "orm", "performance", "postgresql", "rust"]
+# The versions here are the ones that CI tests (.github/workflows/ci.yml).
 classifiers = [
-    "Development Status :: 2 - Pre-Alpha",
+    "Development Status :: 3 - Alpha",
     "Framework :: Django",
+    "Framework :: Django :: 5.2",
+    "Framework :: Django :: 6.0",
     "Framework :: Django :: 6.1",
     "Intended Audience :: Developers",
-    "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
-    "Programming Language :: Rust",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Database",
+    "Topic :: Internet :: WWW/HTTP",
+    "Typing :: Typed",
 ]
 dependencies = [
     "Django>=5.2",
@@ -28,8 +33,39 @@ dependencies = [
     "msgspec>=0.20",
 ]
 
+[project.urls]
+Repository = "https://github.com/YasserShkeir/quickset"
+Documentation = "https://github.com/YasserShkeir/quickset/tree/main/docs"
+Issues = "https://github.com/YasserShkeir/quickset/issues"
+Changelog = "https://github.com/YasserShkeir/quickset/blob/main/CHANGELOG.md"
+
 [tool.hatch.version]
 path = "src/quickset/__init__.py"
+
+# PyPI shows the README, and it does not show a picture or follow a link with
+# a relative address. These rules point both at the tag of the release.
+[tool.hatch.metadata.hooks.fancy-pypi-readme]
+content-type = "text/markdown"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.fragments]]
+path = "README.md"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = 'src="docs/assets/'
+replacement = 'src="https://raw.githubusercontent.com/YasserShkeir/quickset/v$HFPR_VERSION/docs/assets/'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '\]\((docs|examples)/'
+replacement = '](https://github.com/YasserShkeir/quickset/blob/v$HFPR_VERSION/\1/'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '\]\((CHANGELOG|CONTRIBUTING|SECURITY)\.md\)'
+replacement = '](https://github.com/YasserShkeir/quickset/blob/v$HFPR_VERSION/\1.md)'
+
+# The source distribution is the package, its tests and its documents. The
+# benchmark, the Rust executor and the test environment stay in the repository.
+[tool.hatch.build.targets.sdist]
+include = ["/src", "/tests", "/docs", "/README.md", "/CHANGELOG.md", "/LICENSE"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/quickset"]
@@ -45,7 +81,8 @@ markers = [
 filterwarnings = ["error::RuntimeWarning"]
 
 [tool.ruff]
-src = ["src", "."]
+# examples/blog is a project of its own: `blog` and `config` are its packages.
+src = ["src", ".", "examples/blog"]
 target-version = "py312"
 line-length = 110
 
@@ -72,6 +109,8 @@ exclude = ["*.md"]
 [tool.ruff.lint.per-file-ignores]
 # A test asserts, and reads private names to check them.
 "tests/**" = ["B011"]
+# Django writes a migration with lists as class attributes.
+"**/migrations/*.py" = ["RUF012"]
 
 [tool.mypy]
 python_version = "3.12"

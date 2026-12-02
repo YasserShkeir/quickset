@@ -1,0 +1,11 @@
+# For builds whose context is the root of the repository (examples/blog).
+.git
+.github
+**/__pycache__
+.mypy_cache
+.ruff_cache
+.pytest_cache
+.hypothesis
+native/target
+bench/results
+dist

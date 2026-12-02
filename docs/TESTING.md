@@ -7,6 +7,7 @@ Nothing is published on a host port.
 make build           # once: builds the image, and compiles django-bolt from source (10 to 15 minutes)
 make test            # every test, in all three runs (see below)
 make bench           # the benchmark and its charts; about 15 minutes
+make bench-released  # the benchmark on django-bolt from PyPI; about 5 minutes
 make figures         # draw the charts and the README's diagrams again, with no new benchmark
 make lint            # ruff, the format check and mypy
 make shell           # a shell in the container
@@ -97,3 +98,23 @@ the parity test pick it up.
   which uses one.
 - TLS to the database: the native tier refuses it.
 - macOS and Windows. Everything here runs on Linux in Docker.
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on every pull request and on `main`:
+
+| Job | What it runs |
+| --- | --- |
+| Lint | `ruff check`, `ruff format --check` and `mypy`, as `make lint` does |
+| Rust | `cargo fmt --check`, `cargo clippy` and the unit tests of the executor |
+| Test, django-bolt from PyPI | The Python tiers, on Python 3.12 with Django 5.2, Python 3.13 with Django 6.0 and 6.1, and Python 3.14 with Django 6.1 |
+| Test, django-bolt master | Every tier, on Python 3.13 and Django 6.1, once on threads and once with reads on the event loop |
+
+The versions that `pyproject.toml` declares are the ones in this table. The
+commit of django-bolt's master branch is written in four places, which change
+together: `docker/Dockerfile`, `native/Cargo.toml`, `.github/workflows/ci.yml`
+and the table at the top of this document.
+
+`.github/workflows/publish.yml` releases a version when a tag such as `v0.1.0`
+is pushed. It runs the jobs above first, checks that the tag is the version of
+the package, and uploads to PyPI by trusted publishing.

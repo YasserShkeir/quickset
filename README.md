@@ -7,8 +7,9 @@
 Serve a Django-Bolt read route from SQL that is captured once, on Django's
 own connection or from a Rust executor, with the same response as before.
 
-> **Status: a working prototype, not published.** The name is a working name.
-> See [docs/PLAN.md](docs/PLAN.md).
+> **Status: alpha (0.1).** The `plan` tier works with the Django-Bolt that PyPI
+> has. Its event-loop form and the `native` tier need Django-Bolt's master
+> branch. The table under "Install" has the details.
 
 ```python
 from django_bolt import BoltAPI
@@ -26,6 +27,34 @@ async def list_articles(min_score: int = 0) -> list[ArticleOut]:
 This is an ordinary [Django-Bolt](https://github.com/dj-bolt/django-bolt)
 handler that returns a QuerySet. The only change is the decorator:
 `@quickset.get` in place of `@api.get`.
+
+## Install
+
+```bash
+pip install django-quickset
+```
+
+Add `"quickset"` to `INSTALLED_APPS`, for the command
+`python manage.py quickset check`. It needs Python 3.12 or later and Django 5.2
+or later. PostgreSQL is the only database that is tested.
+
+What you get depends on your Django-Bolt:
+
+| With | You get |
+| --- | --- |
+| django-bolt 0.13.0, the release on PyPI | The `plan` tier, on threads. On a 10-row route it answered 5,499 requests a second where Django-Bolt answered 2,745. |
+| django-bolt's master branch, and `BOLT_ASYNC_ORM_ON_LOOP = True` | The `plan` tier on the event loop |
+| django-bolt's master branch, and the executor built from this repository | The `native` tier |
+
+The executor of the `native` tier has no wheel yet, because Django-Bolt has
+not released native routes. Build it from this repository. It needs a Rust
+toolchain, which building django-bolt's master branch needs as well:
+
+```bash
+pip install "quickset-native @ git+https://github.com/YasserShkeir/quickset#subdirectory=native"
+```
+
+[examples/blog](examples/blog) is a small project that starts with one command.
 
 ## What changes for a request
 
@@ -137,7 +166,8 @@ GET /search                              orm     blog.api.search
 ## Measured
 
 <!-- benchmark:start -->
-Requests per second, and the server's CPU time for one request:
+Requests per second, and the server's CPU time for one request, on
+Django-Bolt's master branch:
 
 | Served by | 10 rows | 100 rows | 1 row by its key |
 | --- | ---: | ---: | ---: |
@@ -150,10 +180,25 @@ Requests per second, and the server's CPU time for one request:
 <p align="center"><img src="docs/assets/benchmark-list-throughput.svg" width="720" alt="Requests per second on a 10-row route, for each variant"></p>
 <!-- benchmark:end -->
 
+<!-- released:start -->
+On django-bolt 0.13.0, the release that PyPI has, where the `plan` tier runs on
+threads:
+
+| Served by | 10 rows | 100 rows | 1 row by its key |
+| --- | ---: | ---: | ---: |
+| Django-Bolt 0.13.0 | 2,745 (416 µs) | 1,790 (654 µs) | 3,470 (333 µs) |
+| quickset, `plan` tier | 5,499 (226 µs) | 2,888 (430 µs) | 6,154 (206 µs) |
+<!-- released:end -->
+
 One server process, PostgreSQL in a second container, Docker on one laptop.
-Every variant returned the same bytes. The full tables, the conditions and how
-to read them are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md). Run it yourself
-with `make bench`.
+Every variant returned the same bytes. The numbers compare the variants on
+that machine. They are not a forecast for another one. The full tables, the
+conditions and how to read them are in
+[docs/BENCHMARKS.md](docs/BENCHMARKS.md).
+
+Run it yourself: `make build`, then `make bench` for the first table and
+`make bench-released` for the second. With fewer than 11 CPUs in Docker, the
+benchmark runs without pinning the CPUs, and says so.
 
 ## What a route must be
 
@@ -183,14 +228,15 @@ Some common cases:
 | `auth=` or guards | `plan` | Django-Bolt runs no authentication for a native route. |
 | a `DecimalField` or `JSONField` column | `plan`, for now | The native executor does not write them yet. |
 
-## Try it
+## Run the tests and the benchmark
 
 Everything runs in Docker. Nothing is installed on the host, and no port is published.
 
 ```bash
-make build     # once: builds the image and compiles django-bolt from source (10 to 15 minutes)
-make test      # every test: released django-bolt, its master branch, and master with reads on the event loop
-make bench     # the benchmark
+make build            # once: builds the image and compiles django-bolt from source (10 to 15 minutes)
+make test             # every test: released django-bolt, its master branch, and master with reads on the event loop
+make bench            # the benchmark, on django-bolt's master branch
+make bench-released   # the benchmark, on django-bolt from PyPI
 ```
 
 See [docs/TESTING.md](docs/TESTING.md).
@@ -202,6 +248,16 @@ See [docs/TESTING.md](docs/TESTING.md).
 - [docs/TESTING.md](docs/TESTING.md): the test environment and what is tested
 - [docs/FINDINGS.md](docs/FINDINGS.md): the facts it rests on, with sources
 - [docs/BENCHMARKS.md](docs/BENCHMARKS.md): the measurements
+- [CHANGELOG.md](CHANGELOG.md), [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md)
+
+## How it was built
+
+quickset was built with a lot of help from an AI coding assistant, Claude
+Code, which wrote most of the code. Do not take its correctness on trust for
+that reason, or for any other. The rule of the project is that no request may
+get a different answer, and the tests check it: each test route exists once
+for every tier, every request goes to all of them, and the status, the content
+type and the bytes must be equal ([docs/TESTING.md](docs/TESTING.md)).
 
 ## Licence
 

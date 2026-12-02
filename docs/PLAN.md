@@ -7,8 +7,8 @@ Last updated: 2026-12-02.
 
 ## Where it stands
 
-quickset is a working prototype in a local repository. It is not published, and
-its name is a working name (see "Open decisions").
+quickset 0.1.0 is the first release. The Python package is on PyPI as
+`django-quickset`. The native executor is built from this repository.
 
 | Part | State |
 | --- | --- |
@@ -19,16 +19,14 @@ its name is a working name (see "Open decisions").
 | `manage.py quickset check` | Done |
 | Test environment (Docker, two django-bolt versions, three runs) | Done: `make test` |
 | Benchmark | Done: `make bench`, results in [BENCHMARKS.md](BENCHMARKS.md) |
-| Packaging and a release | Not started |
+| Packaging | The Python package is on PyPI, and CI runs every test. The native executor has no wheel yet ("Next", 9). |
 
 ## Decisions
 
-Made by Yasser:
+Each is open to change.
 
-- **A separate add-on**, not a contribution inside Django-Bolt (2026-12-02).
-
-Made while building, each open to change:
-
+- **A separate add-on**, not a part of Django-Bolt. It can refuse routes freely
+  and move at its own pace, and it adds no weight to the framework.
 - **Capture, do not compile.** No Python is translated to Rust. The SQL that
   Django writes is recorded, and one generic executor runs it. Users need no
   Rust toolchain.
@@ -71,9 +69,9 @@ In order. Each item is small enough to finish and test on its own.
 8. **A lock file.** `quickset check --write` records each plan and what
    PostgreSQL described. Startup then needs no database connection, and a
    deployment fails early when a migration changed a plan.
-9. **Packaging:** wheels for `quickset-native` (abi3, Linux and macOS, x86-64 and
-   arm64) with `cibuildwheel` or `maturin-action`, a CI workflow that runs
-   `make test`, and a first release to PyPI.
+9. **Wheels for the native executor:** `quickset-native` (abi3, Linux and
+   macOS, x86-64 and arm64), once Django-Bolt has released native routes. Until
+   then the executor is built against one commit of its master branch.
 
 ## Later
 
@@ -84,20 +82,17 @@ In order. Each item is small enough to finish and test on its own.
 - Variants for MySQL and SQLite on the plan tier. The capture code is not
   specific to PostgreSQL, but only PostgreSQL is tested.
 
-## Asked upstream
+## Questions for Django-Bolt
 
-Questions for the maintainers of Django-Bolt.
+These would let quickset do more. Each is for Django-Bolt's maintainers to
+decide.
 
-1. Would Django-Bolt accept an option that runs its own authentication, guards
-   and rate limits before a native handler? Today a native route has none, so
-   quickset only makes public routes native.
-2. For the database: the loop connections of `BOLT_ASYNC_ORM_ON_LOOP`, or a
-   shared pool such as django-vpg's?
-3. When do native routes ship in a release, and will `bolt-native-abi` be
-   published on crates.io?
-
-Two more, found while building:
-
+1. An option that runs Django-Bolt's own authentication, guards and rate limits
+   before a native handler. Today a native route has none, so quickset only
+   makes public routes native.
+2. For the database of a native handler: the loop connections of
+   `BOLT_ASYNC_ORM_ON_LOOP`, or a shared pool such as django-vpg's.
+3. Native routes in a release, and `bolt-native-abi` on crates.io.
 4. An OpenAPI entry and an access-log line for a native route.
 5. A way for a native handler to decline a request, so that it can hand a value
    it does not know back to the Python route.
@@ -115,11 +110,8 @@ Two more, found while building:
   tier loses most of its value.
 - **A small audience today:** projects on Django-Bolt with a hot read route.
 
-## Open decisions (Yasser)
+## Open questions
 
-- **The name.** `quickset` is the working name: one letter from QuerySet. It was
-  free on PyPI (`quickset`, `django-quickset`) and crates.io on 2026-12-02.
-  Domains and trademarks are not checked. Renaming is one package folder and one
-  crate.
-- **Publish or keep private**, and when.
-- **Which of "Next" matters most** for the first public version.
+- **Which of "Next" matters most.** A report of a route that quickset refuses
+  is the best guide: please open an issue with the output of
+  `python manage.py quickset check`.

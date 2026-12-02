@@ -1,0 +1,81 @@
+name: Publish to PyPI
+
+# Push a tag such as v0.1.0 to release. The tag must be the version in
+# src/quickset/__init__.py, and the changelog must have a section for it.
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: Tests before publishing
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    name: Build the package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: The tag must be the version of the package
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          package="$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' src/quickset/__init__.py)"
+          echo "tag ${tag}, package ${package}"
+          test "${tag}" = "${package}"
+      - name: The changelog must have this version
+        run: grep -q "^## \[${GITHUB_REF_NAME#v}\]" CHANGELOG.md
+      - run: pip install build twine
+      - run: python -m build
+      - run: twine check --strict dist/*
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+
+  publish:
+    name: Publish to PyPI
+    needs: [ci, build]
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/django-quickset
+    permissions:
+      id-token: write # trusted publishing: PyPI checks that this workflow asked
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  github-release:
+    name: Create the GitHub release
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - name: Take the notes of this version from the changelog
+        run: |
+          awk -v version="${GITHUB_REF_NAME#v}" '
+            $0 ~ "^## \\[" version "\\]" { found = 1; next }
+            found && /^## \[/ { exit }
+            found
+          ' CHANGELOG.md > notes.md
+          test -s notes.md
+      - name: Create the release
+        run: gh release create "${GITHUB_REF_NAME}" dist/* --title "quickset ${GITHUB_REF_NAME#v}" --notes-file notes.md
+        env:
+          GH_TOKEN: ${{ github.token }}
