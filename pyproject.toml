@@ -1,0 +1,81 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "django-quickset"
+dynamic = ["version"]
+description = "Serve a Django-Bolt QuerySet route from SQL captured once: on Django's connection, or in Rust."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+authors = [{ name = "Yasser Shkeir" }]
+keywords = ["django", "django-bolt", "queryset", "performance", "rust", "postgresql"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Framework :: Django",
+    "Framework :: Django :: 6.1",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Rust",
+]
+dependencies = [
+    "Django>=5.2",
+    "django-bolt>=0.13",
+    "msgspec>=0.20",
+]
+
+[tool.hatch.version]
+path = "src/quickset/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/quickset"]
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "tests.project.settings"
+pythonpath = ["src", "."]
+testpaths = ["tests"]
+addopts = "-ra -q --strict-markers"
+markers = [
+    "native: needs the quickset_native module and a django-bolt with native routes",
+]
+filterwarnings = ["error::RuntimeWarning"]
+
+[tool.ruff]
+src = ["src", "."]
+target-version = "py312"
+line-length = 110
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle errors
+    "W",    # pycodestyle warnings
+    "F",    # pyflakes
+    "I",    # import order
+    "B",    # likely bugs
+    "C4",   # comprehensions
+    "UP",   # modern syntax
+    "SIM",  # simpler code
+    "RUF",  # ruff's own rules
+]
+# The formatter keeps code within the line length. It cannot split a long
+# message string, and a wrapped message is harder to search for.
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+# A test asserts, and reads private names to check them.
+"tests/**" = ["B011"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src/quickset"]
+strict = true
+warn_unused_ignores = true
+
+[[tool.mypy.overrides]]
+module = ["django.*", "django_bolt.*", "psycopg.*", "quickset_native"]
+ignore_missing_imports = true
+follow_untyped_imports = false

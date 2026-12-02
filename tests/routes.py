@@ -1,0 +1,215 @@
+"""The routes that the tests declare, once for each tier.
+
+Each function is an ordinary Django-Bolt handler that returns a QuerySet.
+``ROUTES`` lists them with the highest tier that each one is expected to
+reach, so a test can check that quickset decides as documented.
+"""
+
+from __future__ import annotations
+
+import datetime
+import decimal
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+import msgspec
+from django.db.models import Count, F, Q
+
+from quickset import Quickset, Tier
+from tests.project.models import Article, Note
+
+MIN_PUBLIC_SCORE = 0
+
+
+class ArticleOut(msgspec.Struct):
+    """One field for each kind of column that the native executor reads."""
+
+    id: int
+    title: str
+    slug: str
+    body: str
+    score: int
+    views: int
+    rank: int | None
+    published: bool
+    created_at: datetime.datetime
+    published_on: datetime.date | None
+    token: uuid.UUID
+
+
+class ArticleBrief(msgspec.Struct):
+    """A few columns, with a foreign key read as its id."""
+
+    id: int
+    title: str
+    author_id: int | None
+
+
+class ArticleRenamed(msgspec.Struct, rename="camel"):
+    """A Struct that renames its fields: `author_id` is `authorId` in the JSON."""
+
+    id: int
+    author_id: int | None
+    published_on: datetime.date | None
+
+
+class ArticleMoney(msgspec.Struct):
+    """Columns that the plan tier reads and the native executor does not."""
+
+    id: int
+    price: decimal.Decimal
+    rating: float | None
+
+
+class ArticleExtra(msgspec.Struct):
+    """A JSON column, which Django converts in Python."""
+
+    id: int
+    extra: dict[str, Any]
+
+
+class ArticleCounted(msgspec.Struct):
+    """An annotation of the QuerySet."""
+
+    id: int
+    doubled: int | None
+    author_count: int | None
+
+
+class NoteOut(msgspec.Struct):
+    id: int
+    text: str
+
+
+# ---------------------------------------------------------------------------
+# Routes that reach the native tier
+
+
+async def list_articles(min_score: int = 0) -> list[ArticleOut]:
+    return Article.objects.filter(published=True, score__gte=min_score).order_by("id")
+
+
+async def get_article(article_id: int) -> ArticleOut:
+    return Article.objects.filter(id=article_id)
+
+
+async def get_by_slug(slug: str) -> ArticleOut:
+    return Article.objects.filter(slug=slug)
+
+
+async def by_title(title: str, published: bool = True) -> list[ArticleOut]:
+    return Article.objects.filter(title=title, published=published).order_by("id")
+
+
+async def by_rank(low: int, high: int = 100) -> list[ArticleOut]:
+    return Article.objects.filter(rank__gte=low, rank__lte=high).order_by("rank", "id")
+
+
+async def fewer_views(views: int) -> list[ArticleOut]:
+    return Article.objects.filter(views__lt=views).order_by("id")
+
+
+async def brief() -> list[ArticleBrief]:
+    return Article.objects.order_by("id")[:20]
+
+
+async def renamed() -> list[ArticleRenamed]:
+    return Article.objects.order_by("id")
+
+
+def sync_scores(score: int) -> list[ArticleBrief]:
+    """A plain `def`, with a constant of the module and an OR of two conditions."""
+    return Article.objects.filter(Q(score=score) | Q(score__lt=MIN_PUBLIC_SCORE)).order_by("id")
+
+
+async def flags(published: bool, featured: bool = False) -> list[ArticleBrief]:
+    """Two bool parameters. `featured` selects on a nullable column."""
+    return Article.objects.filter(published=published, rank__isnull=featured).order_by("id")
+
+
+async def counted() -> list[ArticleCounted]:
+    """Annotations. A plan cannot know that one is never NULL, so the Struct says `| None`."""
+    return Article.objects.annotate(doubled=F("score") * 2, author_count=Count("author")).order_by("id")
+
+
+# ---------------------------------------------------------------------------
+# Routes that reach the plan tier only
+
+
+async def money(min_id: int = 0) -> list[ArticleMoney]:
+    return Article.objects.filter(id__gte=min_id).order_by("id")
+
+
+async def extra() -> list[ArticleExtra]:
+    """A JSON column. The plan tier decodes it with Django's own converter."""
+    return Article.objects.order_by("id")
+
+
+# ---------------------------------------------------------------------------
+# Routes that stay on the ORM tier
+
+
+async def search(q: str) -> list[ArticleBrief]:
+    """`icontains` wraps the value in percent signs, which a fixed statement cannot do."""
+    return Article.objects.filter(title__icontains=q).order_by("id")
+
+
+async def paged(limit: int = 5) -> list[ArticleBrief]:
+    """Django writes a slice into the SQL text, so the text changes with `limit`."""
+    return Article.objects.order_by("id")[:limit]
+
+
+async def custom_manager() -> list[NoteOut]:
+    return Note.recent.order_by("id")
+
+
+async def branching(min_score: int = 0) -> list[ArticleBrief]:
+    if min_score > 10:
+        return Article.objects.filter(score__gte=min_score).order_by("id")
+    return Article.objects.order_by("id")
+
+
+async def optional(author_id: int | None = None) -> list[ArticleBrief]:
+    return Article.objects.filter(author_id=author_id).order_by("id")
+
+
+@dataclass(frozen=True)
+class RouteCase:
+    path: str
+    fn: Callable[..., Any]
+    # The highest tier the route reaches when every tier is allowed.
+    best: Tier
+    # The code of the reason that keeps it off the next tier, if any.
+    blocked_by: str | None = None
+    options: dict[str, Any] = field(default_factory=dict)
+
+
+ROUTES: tuple[RouteCase, ...] = (
+    RouteCase("/articles", list_articles, Tier.NATIVE),
+    RouteCase("/articles/{article_id}", get_article, Tier.NATIVE),
+    RouteCase("/by-slug/{slug}", get_by_slug, Tier.NATIVE),
+    RouteCase("/by-title", by_title, Tier.NATIVE),
+    RouteCase("/by-rank", by_rank, Tier.NATIVE),
+    RouteCase("/fewer-views", fewer_views, Tier.NATIVE),
+    RouteCase("/brief", brief, Tier.NATIVE),
+    RouteCase("/renamed", renamed, Tier.NATIVE),
+    RouteCase("/sync-scores", sync_scores, Tier.NATIVE),
+    RouteCase("/flags", flags, Tier.NATIVE),
+    RouteCase("/counted", counted, Tier.NATIVE),
+    RouteCase("/money", money, Tier.PLAN, "column-type"),
+    RouteCase("/extra", extra, Tier.PLAN, "column-conversion"),
+    RouteCase("/search", search, Tier.ORM, "derived-value"),
+    # Django refuses a negative slice, so a sample run raises.
+    RouteCase("/paged", paged, Tier.ORM, "capture-failed"),
+    RouteCase("/custom-manager", custom_manager, Tier.ORM, "not-pure"),
+    RouteCase("/branching", branching, Tier.ORM, "not-pure"),
+    RouteCase("/optional", optional, Tier.ORM, "param-type"),
+)
+
+
+def declare_all(quickset: Quickset) -> None:
+    """Declare every route of ``ROUTES`` on one Quickset."""
+    for case in ROUTES:
+        quickset.get(case.path, **case.options)(case.fn)

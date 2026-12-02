@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Run a command inside the dev container with one of its Python environments.
+#
+#   scripts/in-container released pytest      django-bolt from PyPI, Python tiers only
+#   scripts/in-container master pytest        django-bolt master, every tier
+#
+# The `master` environment builds the native executor first. The build output
+# is in a volume, so only the first build is slow.
+set -euo pipefail
+
+environment="${1:?usage: scripts/in-container <released|master> <command...>}"
+shift
+
+export VIRTUAL_ENV="/opt/venvs/${environment}"
+if [ ! -d "${VIRTUAL_ENV}" ]; then
+    echo "Unknown environment '${environment}'. Use 'released' or 'master'." >&2
+    exit 2
+fi
+export PATH="${VIRTUAL_ENV}/bin:${PATH}"
+
+if [ "${environment}" = "master" ] && [ -f native/Cargo.toml ]; then
+    # --uv: a uv virtual environment has no pip.
+    (cd native && maturin develop --release --uv --quiet)
+fi
+
+exec "$@"

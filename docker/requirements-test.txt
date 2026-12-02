@@ -1,0 +1,10 @@
+# Test dependencies shared by both Python environments of the image.
+# django-bolt itself is installed per environment in the Dockerfile.
+Django>=6.1,<6.2
+psycopg[binary]>=3.3
+msgspec>=0.20
+pytest>=9.0
+pytest-django>=4.9
+hypothesis>=6.140
+ruff>=0.8
+mypy>=1.13

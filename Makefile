@@ -1,0 +1,36 @@
+# Everything runs in Docker (see compose.yaml), so the host needs only Docker.
+
+COMPOSE := docker compose
+RUN := $(COMPOSE) run --rm dev scripts/in-container
+
+.DEFAULT_GOAL := help
+.PHONY: help build test test-released test-master bench lint format shell clean
+
+help: ## Show this list
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-15s %s\n", $$1, $$2}'
+
+build: ## Build the test image (compiles django-bolt from source the first time)
+	$(COMPOSE) build dev
+
+test: test-released test-master ## Run every test in both environments
+
+test-released: ## Tests against django-bolt from PyPI (Python tiers)
+	$(RUN) released pytest $(ARGS)
+
+test-master: ## Tests against django-bolt master (every tier, with the native executor)
+	$(RUN) master pytest $(ARGS)
+
+bench: ## Run the benchmark and print the table
+	$(RUN) master python bench/run.py $(ARGS)
+
+lint: ## Lint, check the format and the types
+	$(RUN) released sh -c "ruff check . && ruff format --check . && mypy"
+
+format: ## Format the Python code
+	$(RUN) released ruff format .
+
+shell: ## Open a shell in the dev container (master environment)
+	$(RUN) master bash
+
+clean: ## Remove the containers, the volumes and the image
+	$(COMPOSE) down --volumes --rmi local

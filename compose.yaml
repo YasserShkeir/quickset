@@ -1,0 +1,52 @@
+# Local test environment for quickset. Nothing is published on a host port,
+# so it cannot collide with another Postgres on this machine.
+#
+#   make build     build the image (once; it compiles django-bolt from source)
+#   make test      run every test in both environments
+#   make bench     run the benchmark
+#   make clean     remove the containers, the volumes and the image
+name: quickset
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: quickset
+      POSTGRES_PASSWORD: quickset
+      POSTGRES_DB: quickset
+    # The data lives in memory: tests start from an empty server each time
+    # and no volume is left behind.
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U quickset -d quickset"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+
+  dev:
+    build:
+      context: ./docker
+    image: quickset-dev
+    working_dir: /app
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      QUICKSET_DB_HOST: db
+      QUICKSET_DB_PORT: "5432"
+      QUICKSET_DB_NAME: quickset
+      QUICKSET_DB_USER: quickset
+      QUICKSET_DB_PASSWORD: quickset
+      # The Cargo registry and the build output of the native executor are
+      # kept in volumes, so a second build only compiles what changed.
+      CARGO_HOME: /cache/cargo
+      CARGO_TARGET_DIR: /cache/target
+    volumes:
+      - .:/app
+      - cargo-home:/cache/cargo
+      - cargo-target:/cache/target
+
+volumes:
+  cargo-home:
+  cargo-target:
