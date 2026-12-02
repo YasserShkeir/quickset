@@ -1,0 +1,7 @@
+# The servers that the benchmark runs plain Django on (bench/plain_django.py).
+gunicorn>=23.0
+uvicorn>=0.34
+uvloop>=0.21
+httptools>=0.6
+# The connection pool of the async views.
+psycopg[pool]>=3.3

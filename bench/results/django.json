@@ -1,0 +1,167 @@
+{
+  "conditions": {
+    "date": "2026-12-02 22:38 UTC",
+    "machine": "aarch64, 11 CPUs visible, Linux 6.12.54-linuxkit",
+    "python": "3.13.18",
+    "django": "6.1.4",
+    "django-bolt": "0.13.0 (the release on PyPI)",
+    "msgspec": "0.23.0",
+    "psycopg": "3.3.9",
+    "server": "1 process for each variant, on CPUs 0-3; Django-Bolt with runbolt; plain Django with gunicorn 27.0.1 and uvicorn 0.55.0, no middleware, a connection that stays open (a pool for the async views)",
+    "database": "PostgreSQL 17 in a second container, on its own CPUs (compose.bench.yaml), 2000 articles",
+    "load": "wrk in the server's container, on CPUs 4-5, 2 threads, 64 connections, 8 s for each run, median of 5 runs",
+    "access log": "off for every variant"
+  },
+  "settings": {
+    "seconds": 8,
+    "runs": 5,
+    "connections": 64,
+    "pinned": true
+  },
+  "measurements": [
+    {
+      "workload": "list",
+      "variant": "django-sync",
+      "requests_per_second": 1875.26,
+      "p50_ms": 31.05,
+      "p99_ms": 88.64,
+      "cpu_us_per_request": 444.65091584815525,
+      "lowest_requests_per_second": 1665.78,
+      "highest_requests_per_second": 1978.28,
+      "bad_responses": 0,
+      "socket_errors": 0
+    },
+    {
+      "workload": "page",
+      "variant": "django-sync",
+      "requests_per_second": 1513.1,
+      "p50_ms": 41.48,
+      "p99_ms": 58.64,
+      "cpu_us_per_request": 558.0210387902695,
+      "lowest_requests_per_second": 1467.84,
+      "highest_requests_per_second": 1524.35,
+      "bad_responses": 0,
+      "socket_errors": 0
+    },
+    {
+      "workload": "detail",
+      "variant": "django-sync",
+      "requests_per_second": 2513.0,
+      "p50_ms": 25.0,
+      "p99_ms": 33.57,
+      "cpu_us_per_request": 335.87634994550683,
+      "lowest_requests_per_second": 2486.95,
+      "highest_requests_per_second": 2534.39,
+      "bad_responses": 0,
+      "socket_errors": 0
+    },
+    {
+      "workload": "list",
+      "variant": "django-threads",
+      "requests_per_second": 1855.55,
+      "p50_ms": 33.89,
+      "p99_ms": 44.37,
+      "cpu_us_per_request": 651.0538641686181,
+      "lowest_requests_per_second": 1643.49,
+      "highest_requests_per_second": 1878.64,
+      "bad_responses": 0,
+      "socket_errors": 0
+    },
+    {
+      "workload": "page",
+      "variant": "django-threads",
+      "requests_per_second": 1343.97,
+      "p50_ms": 45.96,
+      "p99_ms": 80.18,
+      "cpu_us_per_request": 908.1679741578222,
+      "lowest_requests_per_second": 1315.45,
+      "highest_requests_per_second": 1359.08,
+      "bad_responses": 0,
+      "socket_errors": 0
+    },
+    {
+      "workload": "detail",
+      "variant": "django-threads",
+      "requests_per_second": 2136.53,
+      "p50_ms": 29.54,
+      "p99_ms": 36.07,
+      "cpu_us_per_request": 576.878343800884,
+      "lowest_requests_per_second": 2101.59,
+      "highest_requests_per_second": 2147.94,
+      "bad_responses": 0,
+      "socket_errors": 0
+    },
+    {
+      "workload": "list",
+      "variant": "django-async",
+      "requests_per_second": 1020.27,
+      "p50_ms": 61.42,
+      "p99_ms": 83.83,
+      "cpu_us_per_request": 1095.9902794653706,
+      "lowest_requests_per_second": 1018.53,
+      "highest_requests_per_second": 1024.23,
+      "bad_responses": 0,
+      "socket_errors": 0
+    },
+    {
+      "workload": "page",
+      "variant": "django-async",
+      "requests_per_second": 671.46,
+      "p50_ms": 85.68,
+      "p99_ms": 213.5,
+      "cpu_us_per_request": 1688.5034139140073,
+      "lowest_requests_per_second": 646.01,
+      "highest_requests_per_second": 852.2,
+      "bad_responses": 0,
+      "socket_errors": 0
+    },
+    {
+      "workload": "detail",
+      "variant": "django-async",
+      "requests_per_second": 947.69,
+      "p50_ms": 60.81,
+      "p99_ms": 257.77,
+      "cpu_us_per_request": 1182.7676240208898,
+      "lowest_requests_per_second": 783.31,
+      "highest_requests_per_second": 969.56,
+      "bad_responses": 0,
+      "socket_errors": 0
+    },
+    {
+      "workload": "list",
+      "variant": "bolt",
+      "requests_per_second": 2742.6,
+      "p50_ms": 22.49,
+      "p99_ms": 46.89,
+      "cpu_us_per_request": 419.02348522557577,
+      "lowest_requests_per_second": 2693.6,
+      "highest_requests_per_second": 2841.44,
+      "bad_responses": 0,
+      "socket_errors": 0
+    },
+    {
+      "workload": "page",
+      "variant": "bolt",
+      "requests_per_second": 1960.03,
+      "p50_ms": 31.45,
+      "p99_ms": 55.9,
+      "cpu_us_per_request": 595.2757900069663,
+      "lowest_requests_per_second": 1879.29,
+      "highest_requests_per_second": 1994.84,
+      "bad_responses": 0,
+      "socket_errors": 0
+    },
+    {
+      "workload": "detail",
+      "variant": "bolt",
+      "requests_per_second": 3386.84,
+      "p50_ms": 18.43,
+      "p99_ms": 34.87,
+      "cpu_us_per_request": 340.9756812188691,
+      "lowest_requests_per_second": 3363.87,
+      "highest_requests_per_second": 3409.75,
+      "bad_responses": 0,
+      "socket_errors": 0
+    }
+  ]
+}

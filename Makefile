@@ -4,7 +4,7 @@ COMPOSE := docker compose
 RUN := $(COMPOSE) run --rm dev scripts/in-container
 
 .DEFAULT_GOAL := help
-.PHONY: help build test test-released test-master test-master-loop bench bench-released figures lint format shell clean
+.PHONY: help build test test-released test-master test-master-loop bench bench-released bench-django figures lint format shell clean
 
 help: ## Show this list
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-15s %s\n", $$1, $$2}'
@@ -29,6 +29,9 @@ bench: ## Run the benchmark (about 12 minutes) and draw the figures
 
 bench-released: ## The benchmark on django-bolt from PyPI: plain Django-Bolt and the plan tier (about 5 minutes)
 	scripts/bench released --output released $(ARGS)
+
+bench-django: ## Django alone, on gunicorn and uvicorn, next to django-bolt from PyPI (about 10 minutes)
+	scripts/bench released --output django --variants django-sync,django-threads,django-async,bolt $(ARGS)
 
 figures: ## Draw the charts and the diagrams of the README again, from the last benchmark
 	$(RUN) released python bench/chart.py

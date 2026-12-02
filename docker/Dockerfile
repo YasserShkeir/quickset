@@ -73,4 +73,10 @@ RUN uv venv --python /usr/local/bin/python3 /opt/venvs/master \
 # django-bolt again.
 RUN rustup component add rustfmt clippy
 
+# The servers that the benchmark runs plain Django on. Also added after
+# django-bolt, for the same reason.
+COPY requirements-bench.txt /opt/requirements-bench.txt
+RUN uv pip install --python /opt/venvs/released/bin/python -r /opt/requirements-bench.txt \
+    && uv pip install --python /opt/venvs/master/bin/python -r /opt/requirements-bench.txt
+
 WORKDIR /app

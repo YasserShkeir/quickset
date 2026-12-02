@@ -7,6 +7,12 @@ minor version may change the API.
 
 ## [Unreleased]
 
+### Added
+
+- `make bench-django`: the benchmark's queries as plain Django views on
+  gunicorn and uvicorn, next to Django-Bolt. The results are in
+  `docs/BENCHMARKS.md`, under "Django alone".
+
 ## [0.1.0] - 2026-12-02
 
 The first release.
