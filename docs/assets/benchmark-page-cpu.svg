@@ -35,6 +35,6 @@
 <rect x="472" y="556" width="84.0" height="48" rx="6" fill="#F25C05"/>
 <text x="572.0" y="590.0" font-size="28" font-weight="700" fill="#14201B" text-anchor="start">106 µs</text>
 <line x1="72" y1="634" x2="1128" y2="634" stroke="#E4E1D8" stroke-width="2"/>
-<text x="72.0" y="670.0" font-size="19" font-weight="400" fill="#5C6B64" text-anchor="start">One server process, PostgreSQL 17 in a second container, wrk with 64 connections.</text>
-<text x="72.0" y="696.0" font-size="19" font-weight="400" fill="#5C6B64" text-anchor="start">Docker on one Apple-silicon laptop. Median of 5 runs of 8 seconds. The same bytes from every variant.</text>
+<text x="72.0" y="670.0" font-size="19" font-weight="400" fill="#5C6B64" text-anchor="start">One server process. PostgreSQL 17 in a second container. The same bytes from every variant.</text>
+<text x="72.0" y="696.0" font-size="19" font-weight="400" fill="#5C6B64" text-anchor="start">wrk with 64 connections, median of 5 runs of 8 seconds. Docker, aarch64, 11 CPUs.</text>
 </svg>

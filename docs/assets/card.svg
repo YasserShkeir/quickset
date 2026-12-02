@@ -28,6 +28,6 @@
 <text x="776.0" y="514.0" font-size="25" font-weight="600" fill="#14201B" text-anchor="start">quickset, Rust tier</text>
 <rect x="776.0" y="542" width="304.0" height="18" rx="5" fill="#F25C05"/>
 <line x1="72" y1="634" x2="1128" y2="634" stroke="#E4E1D8" stroke-width="2"/>
-<text x="72.0" y="670.0" font-size="19" font-weight="400" fill="#5C6B64" text-anchor="start">Measured 2026-12-02 in Docker on one Apple-silicon laptop. The same bytes from every variant.</text>
+<text x="72.0" y="670.0" font-size="19" font-weight="400" fill="#5C6B64" text-anchor="start">Measured 2026-12-02 in Docker on one machine. The same bytes from every variant.</text>
 <text x="72.0" y="696.0" font-size="19" font-weight="400" fill="#5C6B64" text-anchor="start">Python tier: on Django-Bolt's event loop (master branch). Django-Bolt alone with it: 4,209.</text>
 </svg>

@@ -1,0 +1,95 @@
+{
+  "conditions": {
+    "date": "2026-12-02 19:21 UTC",
+    "machine": "aarch64, 11 CPUs visible, Linux 6.12.54-linuxkit",
+    "python": "3.13.18",
+    "django": "6.1.4",
+    "django-bolt": "0.13.0 (the release on PyPI)",
+    "msgspec": "0.23.0",
+    "psycopg": "3.3.9",
+    "server": "runbolt, 1 process, on CPUs 0-3",
+    "database": "PostgreSQL 17 in a second container, on its own CPUs (compose.bench.yaml), 2000 articles",
+    "load": "wrk in the server's container, on CPUs 4-5, 2 threads, 64 connections, 8 s for each run, median of 5 runs",
+    "access log": "off for every variant"
+  },
+  "settings": {
+    "seconds": 8,
+    "runs": 5,
+    "connections": 64,
+    "pinned": true
+  },
+  "measurements": [
+    {
+      "workload": "list",
+      "variant": "bolt",
+      "requests_per_second": 2744.8,
+      "p50_ms": 22.5,
+      "p99_ms": 40.46,
+      "cpu_us_per_request": 415.89607109026116,
+      "lowest_requests_per_second": 2632.12,
+      "highest_requests_per_second": 2857.97,
+      "bad_responses": 0,
+      "socket_errors": 0
+    },
+    {
+      "workload": "page",
+      "variant": "bolt",
+      "requests_per_second": 1790.24,
+      "p50_ms": 32.96,
+      "p99_ms": 71.76,
+      "cpu_us_per_request": 653.5133264105231,
+      "lowest_requests_per_second": 1475.9,
+      "highest_requests_per_second": 1926.81,
+      "bad_responses": 0,
+      "socket_errors": 0
+    },
+    {
+      "workload": "detail",
+      "variant": "bolt",
+      "requests_per_second": 3470.21,
+      "p50_ms": 18.09,
+      "p99_ms": 31.92,
+      "cpu_us_per_request": 332.82093447252714,
+      "lowest_requests_per_second": 3450.96,
+      "highest_requests_per_second": 3479.76,
+      "bad_responses": 0,
+      "socket_errors": 0
+    },
+    {
+      "workload": "list",
+      "variant": "plan",
+      "requests_per_second": 5499.45,
+      "p50_ms": 10.88,
+      "p99_ms": 21.53,
+      "cpu_us_per_request": 226.04223064428825,
+      "lowest_requests_per_second": 5430.07,
+      "highest_requests_per_second": 5520.47,
+      "bad_responses": 0,
+      "socket_errors": 0
+    },
+    {
+      "workload": "page",
+      "variant": "plan",
+      "requests_per_second": 2887.84,
+      "p50_ms": 20.45,
+      "p99_ms": 38.2,
+      "cpu_us_per_request": 430.4621578789559,
+      "lowest_requests_per_second": 2855.35,
+      "highest_requests_per_second": 2894.49,
+      "bad_responses": 0,
+      "socket_errors": 0
+    },
+    {
+      "workload": "detail",
+      "variant": "plan",
+      "requests_per_second": 6154.22,
+      "p50_ms": 9.65,
+      "p99_ms": 19.56,
+      "cpu_us_per_request": 206.4386317907443,
+      "lowest_requests_per_second": 5956.33,
+      "highest_requests_per_second": 6234.7,
+      "bad_responses": 0,
+      "socket_errors": 0
+    }
+  ]
+}

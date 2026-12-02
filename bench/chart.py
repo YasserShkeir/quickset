@@ -117,12 +117,30 @@ def sheet(title: str, label: str, heading: str, note: str, *, height: int = HEIG
     ]
 
 
+# The results file of 2026-12-02 was written before it had `settings`. These were its values.
+SETTINGS_BEFORE = {"seconds": 8, "runs": 5, "connections": 64, "pinned": True}
+
+
+def how_it_ran(results: dict) -> tuple[str, str]:
+    """Return the two lines under a chart: what ran, and how it was measured."""
+    settings = {**SETTINGS_BEFORE, **results.get("settings", {})}
+    # "aarch64, 11 CPUs visible, Linux 6.12" becomes "aarch64, 11 CPUs".
+    machine = ", ".join(results["conditions"]["machine"].split(", ")[:2]).replace(" visible", "")
+    not_pinned = "" if settings["pinned"] else " CPUs not pinned."
+    return (
+        "One server process. PostgreSQL 17 in a second container. The same bytes from every variant.",
+        f"wrk with {settings['connections']} connections, median of {settings['runs']} runs of "
+        f"{settings['seconds']} seconds. Docker, {machine}.{not_pinned}",
+    )
+
+
 def chart(results: dict, workload: str, metric: Metric) -> str:
     """Return one chart: a bar for each variant, for one workload and one metric."""
     measured = {m["variant"]: m[metric.key] for m in results["measurements"] if m["workload"] == workload}
     conditions = results["conditions"]
     longest = max(measured.values())
     bar_space = WIDTH - 2 * MARGIN - LABEL_WIDTH - 170
+    what_ran, how_measured = how_it_ran(results)
 
     parts = sheet(
         f"{metric.heading}: {WORKLOAD_TITLES[workload]}",
@@ -144,20 +162,8 @@ def chart(results: dict, workload: str, metric: Metric) -> str:
     footer_y = HEIGHT - MARGIN + 8
     parts += [
         rule(footer_y - 62),
-        text(
-            MARGIN,
-            footer_y - 26,
-            "One server process, PostgreSQL 17 in a second container, wrk with 64 connections.",
-            size=19,
-            fill=MUTED,
-        ),
-        text(
-            MARGIN,
-            footer_y,
-            "Docker on one Apple-silicon laptop. Median of 5 runs of 8 seconds. The same bytes from every variant.",
-            size=19,
-            fill=MUTED,
-        ),
+        text(MARGIN, footer_y - 26, what_ran, size=19, fill=MUTED),
+        text(MARGIN, footer_y, how_measured, size=19, fill=MUTED),
         "</svg>",
     ]
     return "\n".join(parts) + "\n"
@@ -210,7 +216,7 @@ def card(results: dict) -> str:
         text(
             MARGIN,
             footer_y - 26,
-            f"Measured {results['conditions']['date'][:10]} in Docker on one Apple-silicon laptop. "
+            f"Measured {results['conditions']['date'][:10]} in Docker on one machine. "
             "The same bytes from every variant.",
             size=19,
             fill=MUTED,

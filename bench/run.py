@@ -1,7 +1,12 @@
 """Measure plain Django-Bolt against the plan and the native tier of quickset.
 
     make bench                      (in the dev container, master environment)
+    make bench-released             (the same, on django-bolt from PyPI)
     python bench/run.py --seconds 8 --connections 64
+
+A variant runs only where Django-Bolt can serve it. A release of Django-Bolt
+without native routes and event-loop reads gets two: plain Django-Bolt, and
+the plan tier.
 
 For each workload, every variant runs the same query and returns the same
 bytes. The script checks that first, and stops if they differ. Then it loads
@@ -61,17 +66,38 @@ class Variant:
     prefix: str
     # Environment of the server process for this variant.
     env: tuple[tuple[str, str], ...] = ()
+    # What the variant needs from Django-Bolt beyond a release: NATIVE or LOOP.
+    needs: str = ""
 
 
+NATIVE, LOOP = "native routes", "event-loop reads"
 ON_LOOP = (("BENCH_ASYNC_ORM_ON_LOOP", "1"),)
 
 VARIANTS = (
     Variant("bolt", "Django-Bolt", "/bolt"),
     Variant("plan", "quickset, plan tier", "/plan"),
-    Variant("native", "quickset, native tier", "/native"),
-    Variant("bolt-loop", "Django-Bolt, reads on its event loop", "/bolt", ON_LOOP),
-    Variant("plan-loop", "quickset, plan tier, reads on the event loop", "/plan", ON_LOOP),
+    Variant("native", "quickset, native tier", "/native", needs=NATIVE),
+    Variant("bolt-loop", "Django-Bolt, reads on its event loop", "/bolt", ON_LOOP, needs=LOOP),
+    Variant("plan-loop", "quickset, plan tier, reads on the event loop", "/plan", ON_LOOP, needs=LOOP),
 )
+
+
+def offered() -> set[str]:
+    """Return what this Django-Bolt has beyond a release: native routes, event-loop reads."""
+    from django_bolt import BoltAPI
+
+    from quickset.bolt_compat import has_native_routes
+
+    features = set()
+    if has_native_routes(BoltAPI):
+        features.add(NATIVE)
+    try:
+        from django_bolt import async_orm
+    except ImportError:
+        return features
+    if callable(getattr(async_orm, "fetch", None)):
+        features.add(LOOP)
+    return features
 
 
 @dataclass
@@ -313,11 +339,21 @@ def check_same_bytes(reference: dict[str, bytes], variant: Variant) -> None:
             )
 
 
+def settings_of(args: argparse.Namespace) -> dict[str, int | bool]:
+    """Return how the run was made, as values that the charts can read."""
+    return {
+        "seconds": args.seconds,
+        "runs": args.runs,
+        "connections": args.connections,
+        "pinned": bool(args.server_cpus),
+    }
+
+
 # ---------------------------------------------------------------------------
 # The report
 
 
-def conditions(args: argparse.Namespace) -> dict[str, str]:
+def conditions(args: argparse.Namespace, features: set[str]) -> dict[str, str]:
     import django
     import msgspec
     import psycopg
@@ -332,20 +368,34 @@ def conditions(args: argparse.Namespace) -> dict[str, str]:
         "machine": f"{platform.machine()}, {os.cpu_count()} CPUs visible, {platform.system()} {platform.release()}",
         "python": platform.python_version(),
         "django": django.get_version(),
-        "django-bolt": f"{version_of('django-bolt')} at {os.environ.get('BOLT_MASTER_REF', 'unknown')[:12]} (master)",
+        "django-bolt": (
+            f"{version_of('django-bolt')} at {os.environ.get('BOLT_MASTER_REF', 'unknown')[:12]} (master)"
+            if features
+            else f"{version_of('django-bolt')} (the release on PyPI)"
+        ),
         "msgspec": msgspec.__version__,
         "psycopg": psycopg.__version__,
-        "server": f"runbolt, 1 process, on CPUs {args.server_cpus or 'any'}; "
-        "native executor with 2 threads and 8 connections",
-        "database": f"PostgreSQL 17 in a second container, on its own CPUs (compose.yaml), {ARTICLES} articles",
+        "server": f"runbolt, 1 process, on CPUs {args.server_cpus or 'any'}"
+        + ("; native executor with 2 threads and 8 connections" if NATIVE in features else ""),
+        "database": "PostgreSQL 17 in a second container, "
+        + ("on its own CPUs (compose.bench.yaml)" if args.server_cpus else "on the same CPUs as the server")
+        + f", {ARTICLES} articles",
         "load": f"wrk in the server's container, on CPUs {args.load_cpus or 'any'}, {args.threads} threads, "
         f"{args.connections} connections, {args.seconds} s for each run, median of {args.runs} runs",
         "access log": "off for every variant",
     }
 
 
-def markdown(measurements: list[Measurement], facts: dict[str, str]) -> str:
+NOT_PINNED = (
+    "The CPUs were not pinned in this run: the server, wrk and PostgreSQL shared them. "
+    "The figures are lower and less steady than those of a pinned run."
+)
+
+
+def markdown(measurements: list[Measurement], facts: dict[str, str], pinned: bool) -> str:
     lines = ["# Benchmark results", "", "Written by `bench/run.py`. Do not edit by hand.", ""]
+    if not pinned:
+        lines += [NOT_PINNED, ""]
     lines += ["| Condition | Value |", "| --- | --- |"]
     lines += [f"| {name} | {value} |" for name, value in facts.items()]
     titles = {variant.name: variant.title for variant in VARIANTS}
@@ -377,17 +427,23 @@ def main() -> None:
     parser.add_argument("--threads", type=int, default=2, help="the threads of wrk")
     parser.add_argument("--server-cpus", default="0-3", help="the CPUs of the server; empty to pin nothing")
     parser.add_argument("--load-cpus", default="4-5", help="the CPUs of wrk; empty to pin nothing")
+    parser.add_argument("--output", default="latest", help="the name of the result files in bench/results")
     args = parser.parse_args()
 
     prepare_database()
+    features = offered()
+    variants = [variant for variant in VARIANTS if not variant.needs or variant.needs in features]
+    for variant in VARIANTS:
+        if variant not in variants:
+            print(f"skipped {variant.name}: this Django-Bolt has no {variant.needs}", flush=True)
     measurements: list[Measurement] = []
     reference: dict[str, bytes] = {}
     results = ROOT / "bench" / "results"
     results.mkdir(exist_ok=True)
-    for number, env in enumerate(dict.fromkeys(variant.env for variant in VARIANTS)):
+    for number, env in enumerate(dict.fromkeys(variant.env for variant in variants)):
         server = Server(dict(env), results / f"server-{number}.log", args.server_cpus)
         try:
-            for variant in (variant for variant in VARIANTS if variant.env == env):
+            for variant in (variant for variant in variants if variant.env == env):
                 check_same_bytes(reference, variant)
                 for workload in WORKLOADS:
                     measurement = measure(server, workload, variant, args)
@@ -411,12 +467,15 @@ def main() -> None:
     if bad:
         raise SystemExit(f"{bad} response(s) were not 2xx. The numbers of this run are not valid.")
 
-    facts = conditions(args)
-    (results / "latest.json").write_text(
-        json.dumps({"conditions": facts, "measurements": [asdict(m) for m in measurements]}, indent=2) + "\n"
-    )
-    report = markdown(measurements, facts)
-    (results / "latest.md").write_text(report)
+    facts = conditions(args, features)
+    document = {
+        "conditions": facts,
+        "settings": settings_of(args),
+        "measurements": [asdict(m) for m in measurements],
+    }
+    (results / f"{args.output}.json").write_text(json.dumps(document, indent=2) + "\n")
+    report = markdown(measurements, facts, pinned=bool(args.server_cpus))
+    (results / f"{args.output}.md").write_text(report)
     print("\n" + report)
 
 

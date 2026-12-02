@@ -7,21 +7,33 @@ Each workload has the same query and the same response on every variant:
 ``/plan/...``
     The same function on the plan tier of quickset.
 ``/native/...``
-    The same function on the native tier of quickset.
+    The same function on the native tier of quickset. Only where Django-Bolt
+    has native routes, which today is its master branch.
 """
 
 from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
 
 from django_bolt import BoltAPI
 from django_bolt.exceptions import NotFound
 
 from quickset import Quickset
+from quickset.bolt_compat import has_native_routes
 from tests.project.models import Article
 from tests.routes import ArticleOut
 
 api = BoltAPI()
 plan = Quickset(api, tier="plan")
-native = Quickset(api, tier="native")
+native = Quickset(api, tier="native") if has_native_routes(api) else None
+
+
+def serve(path: str, fn: Callable[..., Any]) -> None:
+    """Declare one function on the plan tier, and on the native tier where there is one."""
+    plan.get(f"/plan{path}", require="plan")(fn)
+    if native is not None:
+        native.get(f"/native{path}", require="native")(fn)
 
 
 # -- ten rows, filtered and ordered ---------------------------------------------
@@ -36,8 +48,7 @@ async def list_articles(min_score: int = 0) -> list[ArticleOut]:
     return Article.objects.filter(published=True, score__gte=min_score).order_by("id")[:10]
 
 
-plan.get("/plan/list", require="plan")(list_articles)
-native.get("/native/list", require="native")(list_articles)
+serve("/list", list_articles)
 
 
 # -- one hundred rows -------------------------------------------------------------
@@ -52,8 +63,7 @@ async def page_of_articles(min_score: int = 0) -> list[ArticleOut]:
     return Article.objects.filter(published=True, score__gte=min_score).order_by("id")[:100]
 
 
-plan.get("/plan/page", require="plan")(page_of_articles)
-native.get("/native/page", require="native")(page_of_articles)
+serve("/page", page_of_articles)
 
 
 # -- one row by its primary key ---------------------------------------------------
@@ -71,5 +81,4 @@ async def get_article(article_id: int) -> ArticleOut:
     return Article.objects.filter(id=article_id)
 
 
-plan.get("/plan/detail/{article_id}", require="plan")(get_article)
-native.get("/native/detail/{article_id}", require="native")(get_article)
+serve("/detail/{article_id}", get_article)
