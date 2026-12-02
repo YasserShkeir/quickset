@@ -18,12 +18,15 @@
 <text x="252.0" y="196.0" font-size="27" font-weight="400" fill="#5C6B64" text-anchor="start">Django read routes, served from recorded SQL</text>
 <line x1="72" y1="300" x2="1128" y2="300" stroke="#E4E1D8" stroke-width="2"/>
 <text x="72.0" y="356.0" font-size="24" font-weight="400" fill="#5C6B64" text-anchor="start">Requests per second: 10 rows from PostgreSQL, one server process</text>
-<text x="72.0" y="478.0" font-size="92" font-weight="700" fill="#14201B" text-anchor="start">2,915</text>
-<text x="72.0" y="524.0" font-size="25" font-weight="400" fill="#5C6B64" text-anchor="start">Django-Bolt</text>
-<text x="424.0" y="478.0" font-size="92" font-weight="700" fill="#0C4B33" text-anchor="start">14,713</text>
-<text x="424.0" y="524.0" font-size="25" font-weight="600" fill="#14201B" text-anchor="start">quickset, Python tier</text>
-<text x="776.0" y="478.0" font-size="92" font-weight="700" fill="#F25C05" text-anchor="start">55,601</text>
-<text x="776.0" y="524.0" font-size="25" font-weight="600" fill="#14201B" text-anchor="start">quickset, Rust tier</text>
+<text x="72.0" y="470.0" font-size="92" font-weight="700" fill="#14201B" text-anchor="start">2,915</text>
+<text x="72.0" y="514.0" font-size="25" font-weight="400" fill="#5C6B64" text-anchor="start">Django-Bolt</text>
+<rect x="72.0" y="542" width="15.9" height="18" rx="5" fill="#A9B2AD"/>
+<text x="424.0" y="470.0" font-size="92" font-weight="700" fill="#0C4B33" text-anchor="start">14,713</text>
+<text x="424.0" y="514.0" font-size="25" font-weight="600" fill="#14201B" text-anchor="start">quickset, Python tier</text>
+<rect x="424.0" y="542" width="80.4" height="18" rx="5" fill="#0C4B33"/>
+<text x="776.0" y="470.0" font-size="92" font-weight="700" fill="#F25C05" text-anchor="start">55,601</text>
+<text x="776.0" y="514.0" font-size="25" font-weight="600" fill="#14201B" text-anchor="start">quickset, Rust tier</text>
+<rect x="776.0" y="542" width="304.0" height="18" rx="5" fill="#F25C05"/>
 <line x1="72" y1="634" x2="1128" y2="634" stroke="#E4E1D8" stroke-width="2"/>
 <text x="72.0" y="670.0" font-size="19" font-weight="400" fill="#5C6B64" text-anchor="start">Measured 2026-12-02 in Docker on one Apple-silicon laptop. The same bytes from every variant.</text>
 <text x="72.0" y="696.0" font-size="19" font-weight="400" fill="#5C6B64" text-anchor="start">The Python tier reads on the event loop of Django-Bolt's master branch. A comparison on one machine.</text>

@@ -183,11 +183,15 @@ def card(results: dict) -> str:
             fill=MUTED,
         ),
     ]
+    # Under each figure, a bar of its size next to the largest one.
+    longest = max(measured[variant] for variant, _, _, _ in figures)
     for position, (variant, label, colour, weight) in enumerate(figures):
         x = MARGIN + position * column
+        bar = max(8.0, (column - 48) * measured[variant] / longest)
         parts += [
-            text(x, 478, f"{measured[variant]:,.0f}", size=92, weight=700, fill=colour),
-            text(x, 524, label, size=25, weight=weight, fill=INK if weight == 600 else MUTED),
+            text(x, 470, f"{measured[variant]:,.0f}", size=92, weight=700, fill=colour),
+            text(x, 514, label, size=25, weight=weight, fill=INK if weight == 600 else MUTED),
+            f'<rect x="{x:.1f}" y="542" width="{bar:.1f}" height="18" rx="5" fill="{colour if weight == 600 else GREY}"/>',
         ]
     parts += [
         f'<line x1="{MARGIN}" y1="{footer_y - 62}" x2="{WIDTH - MARGIN}" y2="{footer_y - 62}" stroke="{RULE}" stroke-width="2"/>',
