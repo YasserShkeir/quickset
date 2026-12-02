@@ -199,14 +199,29 @@ threads:
 | quickset, `plan` tier | 5,499 (226 µs) | 2,888 (430 µs) | 6,154 (206 µs) |
 <!-- released:end -->
 
+<!-- django:start -->
+And Django alone, with no Django-Bolt: the same queries as plain Django views
+on gunicorn, the fastest of three setups, next to Django-Bolt in the same run:
+
+| Served by | 10 rows | 100 rows | 1 row by its key |
+| --- | ---: | ---: | ---: |
+| Django alone | 1,875 (445 µs) | 1,513 (558 µs) | 2,513 (336 µs) |
+| Django-Bolt 0.13.0 | 2,743 (419 µs) | 1,960 (595 µs) | 3,387 (341 µs) |
+<!-- django:end -->
+
+So with what PyPI has today, one process answers 1,875 requests a second on
+the 10-row route with Django alone, 2,743 with Django-Bolt, and 5,499 with
+quickset on top. Django alone scales by adding worker processes, and so do the
+others: read the tables as what one process does, and what a request costs.
+
 One server process, PostgreSQL in a second container, Docker on one laptop.
 Every variant returned the same bytes. The numbers compare the variants on
 that machine. They are not a forecast for another one. The full tables, the
 conditions and how to read them are in
 [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
-Run it yourself: `make build`, then `make bench` for the first table and
-`make bench-released` for the second. With fewer than 11 CPUs in Docker, the
+Run it yourself: `make build`, then `make bench` for the first table,
+`make bench-released` for the second and `make bench-django` for the third. With fewer than 11 CPUs in Docker, the
 benchmark runs without pinning the CPUs, and says so.
 
 ## What a route must be
@@ -246,6 +261,7 @@ make build            # once: builds the image and compiles django-bolt from sou
 make test             # every test: released django-bolt, its master branch, and master with reads on the event loop
 make bench            # the benchmark, on django-bolt's master branch
 make bench-released   # the benchmark, on django-bolt from PyPI
+make bench-django     # Django alone, on gunicorn and uvicorn, next to django-bolt from PyPI
 ```
 
 See [docs/TESTING.md](docs/TESTING.md).

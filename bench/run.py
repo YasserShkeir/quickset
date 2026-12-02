@@ -2,11 +2,14 @@
 
     make bench                      (in the dev container, master environment)
     make bench-released             (the same, on django-bolt from PyPI)
+    make bench-django               (plain Django on gunicorn and uvicorn, next to Django-Bolt)
     python bench/run.py --seconds 8 --connections 64
 
-A variant runs only where Django-Bolt can serve it. A release of Django-Bolt
-without native routes and event-loop reads gets two: plain Django-Bolt, and
-the plan tier.
+A variant runs only where it can be served. A release of Django-Bolt without
+native routes and event-loop reads gets two: plain Django-Bolt, and the plan
+tier. The plain Django variants (bench/plain_django.py) run when asked for
+with --variants, because they answer another question: what Django-Bolt gives
+over Django alone.
 
 For each workload, every variant runs the same query and returns the same
 bytes. The script checks that first, and stops if they differ. Then it loads
@@ -21,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import importlib.util
 import json
 import os
 import platform
@@ -66,12 +70,20 @@ class Variant:
     prefix: str
     # Environment of the server process for this variant.
     env: tuple[tuple[str, str], ...] = ()
-    # What the variant needs from Django-Bolt beyond a release: NATIVE or LOOP.
+    # What the variant needs beyond a release of Django-Bolt: NATIVE, LOOP or PLAIN.
     needs: str = ""
+    # The program that serves it: one of the keys of SERVERS.
+    server: str = "runbolt"
 
 
-NATIVE, LOOP = "native routes", "event-loop reads"
+NATIVE, LOOP, PLAIN = "native routes", "event-loop reads", "gunicorn and uvicorn"
 ON_LOOP = (("BENCH_ASYNC_ORM_ON_LOOP", "1"),)
+# Plain Django: its own settings, with no Django-Bolt and no quickset in them.
+PLAIN_DJANGO = (("DJANGO_SETTINGS_MODULE", "bench.plain_settings"),)
+PLAIN_DJANGO_ASYNC = (*PLAIN_DJANGO, ("BENCH_DJANGO_ASYNC", "1"), ("BENCH_DJANGO_POOL", "1"))
+
+# Every variant is compared with this one.
+BASELINE = "bolt"
 
 VARIANTS = (
     Variant("bolt", "Django-Bolt", "/bolt"),
@@ -79,16 +91,60 @@ VARIANTS = (
     Variant("native", "quickset, native tier", "/native", needs=NATIVE),
     Variant("bolt-loop", "Django-Bolt, reads on its event loop", "/bolt", ON_LOOP, needs=LOOP),
     Variant("plan-loop", "quickset, plan tier, reads on the event loop", "/plan", ON_LOOP, needs=LOOP),
+    Variant(
+        "django-sync",
+        "Django alone, gunicorn, 1 sync worker",
+        "/django",
+        PLAIN_DJANGO,
+        PLAIN,
+        "gunicorn-sync",
+    ),
+    Variant(
+        "django-threads",
+        "Django alone, gunicorn, 1 worker with 8 threads",
+        "/django",
+        PLAIN_DJANGO,
+        PLAIN,
+        "gunicorn-threads",
+    ),
+    Variant(
+        "django-async", "Django alone, uvicorn, async views", "/django", PLAIN_DJANGO_ASYNC, PLAIN, "uvicorn"
+    ),
 )
+# The plain Django variants run only when --variants names them.
+DEFAULT_VARIANTS = tuple(variant.name for variant in VARIANTS if variant.needs != PLAIN)
+
+# How each kind of server is started, after `python`.
+SERVERS = {
+    "runbolt": ("bench/manage.py", "runbolt", "--host", "{host}", "--port", "{port}", "--no-admin"),
+    "gunicorn-sync": (
+        "-m", "gunicorn", "bench.plain_django:wsgi", "--bind", "{host}:{port}",
+        "--workers", "1", "--worker-class", "sync", "--log-level", "warning",
+    ),
+    "gunicorn-threads": (
+        "-m", "gunicorn", "bench.plain_django:wsgi", "--bind", "{host}:{port}",
+        "--workers", "1", "--worker-class", "gthread", "--threads", "8", "--log-level", "warning",
+    ),
+    "uvicorn": (
+        "-m", "uvicorn", "bench.plain_django:asgi", "--host", "{host}", "--port", "{port}",
+        "--workers", "1", "--loop", "uvloop", "--http", "httptools", "--log-level", "warning", "--no-access-log",
+    ),
+}  # fmt: skip
 
 
 def offered() -> set[str]:
-    """Return what this Django-Bolt has beyond a release: native routes, event-loop reads."""
+    """Return what this environment has beyond a release of Django-Bolt.
+
+    That is native routes and event-loop reads, which are on its master
+    branch, and the servers that the plain Django variants need.
+    """
     from django_bolt import BoltAPI
 
     from quickset.bolt_compat import has_native_routes
 
     features = set()
+    if all(importlib.util.find_spec(module) for module in ("gunicorn", "uvicorn")):
+        features.add(PLAIN)
     if has_native_routes(BoltAPI):
         features.add(NATIVE)
     try:
@@ -183,42 +239,35 @@ def seed() -> None:
 
 
 class Server:
-    """One `runbolt` process, with one server process inside."""
+    """One server with one worker process: `runbolt`, gunicorn or uvicorn (see SERVERS)."""
 
-    def __init__(self, env: dict[str, str], log: Path, cpus: str) -> None:
+    def __init__(self, kind: str, env: dict[str, str], log: Path, cpus: str, probe: str) -> None:
+        self.kind = kind
         self.log = log
+        arguments = [part.format(host=HOST, port=PORT) for part in SERVERS[kind]]
         self.process = subprocess.Popen(
-            [
-                *pinned(cpus),
-                sys.executable,
-                "bench/manage.py",
-                "runbolt",
-                "--host",
-                HOST,
-                "--port",
-                str(PORT),
-                "--no-admin",
-            ],
+            [*pinned(cpus), sys.executable, *arguments],
             cwd=ROOT,
-            env={**os.environ, **env},
+            # gunicorn and uvicorn import the benchmark from here, as bench/manage.py does for runbolt.
+            env={**os.environ, "PYTHONPATH": f"{ROOT}{os.pathsep}{ROOT / 'src'}", **env},
             stdout=subprocess.DEVNULL,
             # A file, not a pipe: nobody reads a pipe here, and a full one would stall the server.
             stderr=log.open("w"),
         )
-        self._wait_until_ready()
+        self._wait_until_ready(probe)
 
-    def _wait_until_ready(self) -> None:
+    def _wait_until_ready(self, probe: str) -> None:
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
             if self.process.poll() is not None:
-                raise RuntimeError(f"runbolt stopped:\n{self.log.read_text(errors='replace')}")
+                raise RuntimeError(f"{self.kind} stopped:\n{self.log.read_text(errors='replace')}")
             try:
-                fetch("/bolt/detail/1")
+                fetch(probe)
             except (urllib.error.URLError, ConnectionError):
                 time.sleep(0.2)
             else:
                 return
-        raise RuntimeError("runbolt did not answer within 60 seconds")
+        raise RuntimeError(f"{self.kind} did not answer within 60 seconds")
 
     def cpu_seconds(self) -> float:
         """The CPU time of the server and of each process that it started."""
@@ -335,7 +384,7 @@ def check_same_bytes(reference: dict[str, bytes], variant: Variant) -> None:
         expected = reference.setdefault(workload.name, body)
         if body != expected:
             raise SystemExit(
-                f"{variant.name} answers {workload.path} with other bytes than {VARIANTS[0].name}"
+                f"{variant.name} answers {workload.path} with other bytes than the first variant"
             )
 
 
@@ -353,7 +402,7 @@ def settings_of(args: argparse.Namespace) -> dict[str, int | bool]:
 # The report
 
 
-def conditions(args: argparse.Namespace, features: set[str]) -> dict[str, str]:
+def conditions(args: argparse.Namespace, features: set[str], plain: bool) -> dict[str, str]:
     import django
     import msgspec
     import psycopg
@@ -370,13 +419,19 @@ def conditions(args: argparse.Namespace, features: set[str]) -> dict[str, str]:
         "django": django.get_version(),
         "django-bolt": (
             f"{version_of('django-bolt')} at {os.environ.get('BOLT_MASTER_REF', 'unknown')[:12]} (master)"
-            if features
+            if features & {NATIVE, LOOP}
             else f"{version_of('django-bolt')} (the release on PyPI)"
         ),
         "msgspec": msgspec.__version__,
         "psycopg": psycopg.__version__,
-        "server": f"runbolt, 1 process, on CPUs {args.server_cpus or 'any'}"
-        + ("; native executor with 2 threads and 8 connections" if NATIVE in features else ""),
+        "server": f"1 process for each variant, on CPUs {args.server_cpus or 'any'}; Django-Bolt with runbolt"
+        + ("; native executor with 2 threads and 8 connections" if NATIVE in features else "")
+        + (
+            f"; plain Django with gunicorn {version_of('gunicorn')} and uvicorn {version_of('uvicorn')}, "
+            "no middleware, a connection that stays open (a pool for the async views)"
+            if plain
+            else ""
+        ),
         "database": "PostgreSQL 17 in a second container, "
         + ("on its own CPUs (compose.bench.yaml)" if args.server_cpus else "on the same CPUs as the server")
         + f", {ARTICLES} articles",
@@ -401,7 +456,7 @@ def markdown(measurements: list[Measurement], facts: dict[str, str], pinned: boo
     titles = {variant.name: variant.title for variant in VARIANTS}
     for workload in WORKLOADS:
         rows = [m for m in measurements if m.workload == workload.name]
-        base = next(m for m in rows if m.variant == VARIANTS[0].name)
+        base = next(m for m in rows if m.variant == BASELINE)
         lines += ["", f"## {workload.title}", "", f"`GET {workload.path}`", ""]
         lines += [
             "| Variant | Requests/s | Slowest to fastest run | vs Django-Bolt | p50 | p99 | Server CPU per request |"
@@ -428,22 +483,45 @@ def main() -> None:
     parser.add_argument("--server-cpus", default="0-3", help="the CPUs of the server; empty to pin nothing")
     parser.add_argument("--load-cpus", default="4-5", help="the CPUs of wrk; empty to pin nothing")
     parser.add_argument("--output", default="latest", help="the name of the result files in bench/results")
+    parser.add_argument(
+        "--variants",
+        default=",".join(DEFAULT_VARIANTS),
+        help=f"the variants to run, in this order; all of them: {','.join(v.name for v in VARIANTS)}",
+    )
     args = parser.parse_args()
+
+    by_name = {variant.name: variant for variant in VARIANTS}
+    asked = [name.strip() for name in args.variants.split(",") if name.strip()]
+    unknown = [name for name in asked if name not in by_name]
+    if unknown or BASELINE not in asked:
+        parser.error(f"--variants must name {BASELINE} and only known variants; unknown: {unknown or 'none'}")
 
     prepare_database()
     features = offered()
-    variants = [variant for variant in VARIANTS if not variant.needs or variant.needs in features]
-    for variant in VARIANTS:
-        if variant not in variants:
-            print(f"skipped {variant.name}: this Django-Bolt has no {variant.needs}", flush=True)
+    variants = []
+    for variant in (by_name[name] for name in asked):
+        if variant.needs and variant.needs not in features:
+            print(f"skipped {variant.name}: this environment has no {variant.needs}", flush=True)
+        else:
+            variants.append(variant)
     measurements: list[Measurement] = []
     reference: dict[str, bytes] = {}
     results = ROOT / "bench" / "results"
     results.mkdir(exist_ok=True)
-    for number, env in enumerate(dict.fromkeys(variant.env for variant in variants)):
-        server = Server(dict(env), results / f"server-{number}.log", args.server_cpus)
+    # One server for each kind and environment, in the order of the first variant that needs it.
+    for number, (kind, env) in enumerate(
+        dict.fromkeys((variant.server, variant.env) for variant in variants)
+    ):
+        served = [variant for variant in variants if (variant.server, variant.env) == (kind, env)]
+        server = Server(
+            kind,
+            dict(env),
+            results / f"server-{number}.log",
+            args.server_cpus,
+            served[0].prefix + "/detail/1",
+        )
         try:
-            for variant in (variant for variant in variants if variant.env == env):
+            for variant in served:
                 check_same_bytes(reference, variant)
                 for workload in WORKLOADS:
                     measurement = measure(server, workload, variant, args)
@@ -467,7 +545,7 @@ def main() -> None:
     if bad:
         raise SystemExit(f"{bad} response(s) were not 2xx. The numbers of this run are not valid.")
 
-    facts = conditions(args, features)
+    facts = conditions(args, features, plain=any(variant.needs == PLAIN for variant in variants))
     document = {
         "conditions": facts,
         "settings": settings_of(args),
