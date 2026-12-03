@@ -4,10 +4,14 @@ each parameter is bound."""
 from __future__ import annotations
 
 import typing
+from collections.abc import Iterator
 
 import pytest
+from django.db import connections
+from django.db.models import CharField, Lookup
+from django.test.utils import register_lookup
 
-from quickset.capture import capture
+from quickset.capture import _MARKS, _str_samples, capture
 from quickset.errors import NotEligible
 from quickset.params import read_params
 from quickset.plan import Plan
@@ -184,3 +188,87 @@ def test_the_number_of_statements_of_a_route_is_limited() -> None:
     with pytest.raises(NotEligible) as refused:
         plan_of(too_many)
     assert refused.value.reason.code == "too-many-cases"
+
+
+# -- values that Django treats in a way of its own --------------------------------
+
+
+def test_the_sample_strings_show_a_value_that_is_derived_from_them() -> None:
+    for position in range(3):
+        first, second = _str_samples(position)
+        # The characters that an escape or a normaliser changes are in both.
+        assert all(mark in first and mark in second for mark in _MARKS)
+        assert first != first.strip() and second != second.strip()
+        # A part of the string, or its length, is never the same in the two runs.
+        assert len(first) != len(second)
+        assert all(a != b for a, b in zip(first, second, strict=False))
+        assert all(a != b for a, b in zip(reversed(first), reversed(second), strict=False))
+    assert _str_samples(0) != _str_samples(1)
+
+
+@pytest.fixture
+def sqlite() -> Iterator[str]:
+    """A second database that is only compiled against. On SQLite, `iexact` is a LIKE."""
+    databases = connections.settings
+    databases["sqlite"] = {
+        **databases["default"],
+        "ENGINE": "django.db.backends.sqlite3",
+        "NAME": ":memory:",
+        "HOST": "",
+        "PORT": "",
+        "USER": "",
+        "PASSWORD": "",
+        "OPTIONS": {},
+    }
+    try:
+        yield "sqlite"
+    finally:
+        del databases["sqlite"]
+        if hasattr(connections._connections, "sqlite"):
+            delattr(connections._connections, "sqlite")
+
+
+def any_case_on_sqlite(title: str) -> list[ArticleBrief]:
+    return Article.objects.using("sqlite").filter(title__iexact=title)
+
+
+def any_case(title: str) -> list[ArticleBrief]:
+    return Article.objects.filter(title__iexact=title)
+
+
+def test_a_value_that_django_escapes_is_refused(sqlite: str) -> None:
+    # Django escapes %, _ and \ in the value of a LIKE. A sample without them
+    # comes out unchanged, and the placeholder would pass for the parameter.
+    with pytest.raises(NotEligible) as refused:
+        plan_of(any_case_on_sqlite)
+    assert refused.value.reason.code == "derived-value"
+
+
+def test_a_value_that_django_binds_as_it_is_is_captured() -> None:
+    # On PostgreSQL the same lookup compares with UPPER(), and nothing is escaped.
+    (statement,) = plan_of(any_case).cases
+    assert "UPPER(%s)" in statement.sql and bound(statement) == ["title"]
+    assert statement.bind({"title": "50%_off\\"}) == ["50%_off\\"]
+
+
+class SameOrNull(Lookup):
+    """A lookup that reads the empty string as NULL, as Django does on Oracle."""
+
+    lookup_name = "same_or_null"
+
+    def as_sql(self, compiler: typing.Any, connection: typing.Any) -> tuple[str, list[typing.Any]]:
+        lhs, lhs_params = self.process_lhs(compiler, connection)
+        if self.rhs == "":
+            return f"{lhs} IS NULL", list(lhs_params)
+        rhs, rhs_params = self.process_rhs(compiler, connection)
+        return f"{lhs} = {rhs}", [*lhs_params, *rhs_params]
+
+
+def empty_is_null(title: str) -> list[ArticleBrief]:
+    return Article.objects.filter(title__same_or_null=title)
+
+
+def test_a_statement_that_changes_for_the_empty_string_is_refused() -> None:
+    with register_lookup(CharField, SameOrNull), pytest.raises(NotEligible) as refused:
+        plan_of(empty_is_null)
+    assert refused.value.reason.code == "value-dependent-sql"

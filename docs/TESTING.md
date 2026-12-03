@@ -25,11 +25,11 @@ Django-Bolt that people can install today and with the one that has native route
 
 | Run | django-bolt | Tiers that can run | Command | Tests |
 | --- | --- | --- | --- | --- |
-| `released` | 0.13.0 from PyPI | `orm`, `plan` | `make test-released` | 259 pass, 20 skip |
-| `master` | built from the pinned commit `f42ed9e` (2026-11-29) | `orm`, `plan`, `native` | `make test-master` | 278 pass, 1 skips |
-| `master`, reads on the event loop | the same, with `BOLT_ASYNC_ORM_ON_LOOP = True` | the same; the `plan` tier reads on the event loop | `make test-master-loop` | 279 pass |
+| `released` | 0.13.0 from PyPI | `orm`, `plan` | `make test-released` | 278 pass, 20 skip |
+| `master` | built from the pinned commit `f42ed9e` (2026-11-29) | `orm`, `plan`, `native` | `make test-master` | 297 pass, 1 skips |
+| `master`, reads on the event loop | the same, with `BOLT_ASYNC_ORM_ON_LOOP = True` | the same; the `plan` tier reads on the event loop | `make test-master-loop` | 298 pass |
 
-`make test` runs all three. The counts are from 2026-12-02.
+`make test` runs all three. The counts are from 2026-12-03.
 
 The versions are arguments at the top of `docker/Dockerfile`. `native/Cargo.toml`
 takes `bolt-native-abi` from the same commit: change both together.
@@ -49,8 +49,8 @@ pass `--server-cpus` and `--load-cpus` to `bench/run.py`.
 | File | What it checks | Needs |
 | --- | --- | --- |
 | `tests/test_params.py` | Which signatures are accepted, and the reason for each refusal | nothing |
-| `tests/test_purity.py` | Which functions may be captured: 9 accepted, 17 refused, each refusal with its reason | Django |
-| `tests/test_capture.py` | The statements and ranges of a plan, where each parameter is bound, column descriptions | PostgreSQL |
+| `tests/test_purity.py` | Which functions may be captured: 11 accepted, 21 refused, each refusal with its reason | Django |
+| `tests/test_capture.py` | The statements and ranges of a plan, where each parameter is bound, column descriptions, and the values that Django treats in a way of its own (an escaped string, the empty string) | PostgreSQL |
 | `tests/test_tiers.py` | The tier of each route in `tests/routes.py`, `tier=`, `require=`, the setting, and that the plan tier really reads on the event loop | PostgreSQL |
 | `tests/test_parity.py` | **Every tier answers a request with the same bytes** | PostgreSQL |
 | `tests/test_native.py` | When a route may be native; the executor without a server; its JSON against msgspec | `master` |
@@ -59,16 +59,16 @@ pass `--server-cpus` and `--load-cpus` to `bench/run.py`.
 
 ### Parity is the main test
 
-`tests/routes.py` declares 18 routes. `tests/conftest.py` declares all of them
+`tests/routes.py` declares 19 routes. `tests/conftest.py` declares all of them
 three times, on three APIs: one allowed up to `orm`, one up to `plan`, one up to
 `native`. `tests/test_parity.py` sends each request to every API and compares
 the status, the content type and the body.
 
 The `orm` tier is the reference. It is plain Django-Bolt.
 
-- About 150 fixed URLs: the ends of each integer range, every way to write a
-  bool, text that JSON must escape, bad escapes, repeated keys, values over the
-  length limit, missing values.
+- About 160 fixed URLs: the ends of each integer range, every way to write a
+  bool, text that JSON must escape, the characters of a LIKE, bad escapes,
+  repeated keys, values over the length limit, missing values.
 - Seven property tests (Hypothesis) that generate ints, text, bools and raw
   query strings.
 

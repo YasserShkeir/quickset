@@ -88,6 +88,20 @@ values, Django compiles each QuerySet, and the compiled statements are compared.
 3. **Each run has a different active time zone.** Django writes the name of the
    active time zone into a `__date` lookup on a datetime. Such a statement differs
    between the runs, and the route is not eligible.
+4. **The samples are the values that Django treats in a way of its own.** A run
+   only shows what Django does with the values of that run. For an `int` the
+   samples are both ends of every range (see below). A sample string has the
+   LIKE wildcards and the backslash, both quotes, white space at both ends, both
+   cases of a letter and an accented letter: on SQLite `iexact` is a LIKE, and
+   Django escapes `%`, `_` and `\` in the value, which a plain sample comes
+   through unchanged. The two samples of a string differ in length and at every
+   index, so a value made from a part of the string cannot pass for a constant.
+   One more run has every string empty: Oracle reads the empty string as NULL,
+   and Django then writes `IS NULL`.
+
+This is sampling, and sampling is not a proof. It shows that the statement is
+the same for the values that were tried. The source check below is what keeps
+the set of things that can happen small enough for that to be worth something.
 
 ### Why a route can have several statements (`plan.py`)
 
@@ -129,12 +143,20 @@ handler for its own analysis) and only this is allowed:
 - call Django ORM code: a model through a stock `Manager`, lazy QuerySet methods,
   and the classes of `django.db.models` and `django.contrib.postgres` (`Q`, `F`,
   `Count`, `Now`, ...);
-- use a parameter as a value;
+- use a parameter as a value: an argument of the ORM, or an operand of an ORM
+  expression such as `F("score") + step`;
 - read a module-level constant of a plain immutable type.
 
 Branches, loops, comparisons, f-strings, `await`, calls of anything else, custom
 managers and custom QuerySet classes are refused. For a time filter the answer is
 `Now()`, which the database evaluates for each query.
+
+Python arithmetic on a parameter is refused too (`score % 7`, `-score`,
+`date(year, 1, 1)`). Django must be given the parameter itself. Otherwise two
+samples can give the same result (`0 % 7` and `32767 % 7` are both 0), and the
+value would pass for a constant. And only lazy QuerySet methods are accepted:
+`in_bulk()`, `prefetch_related()`, `iterator()`, `count()` and `get()` send
+queries of their own, so one recorded statement cannot stand for them.
 
 This is the trust boundary of quickset. It is deliberately narrow.
 

@@ -10,6 +10,9 @@ capture, with no error, if they were allowed:
 * ``Article.published.all()``, where a custom manager adds
   ``pub_date__lte=now()``.
 * ``if page == 7: ...``: a branch that no sample value takes.
+* ``filter(score__gte=page % 7)``: a value that Python made from a parameter
+  before Django saw it. Two samples can give the same result, and it would
+  pass for a constant.
 
 So the function body is read as source, as Django-Bolt reads a handler for its
 own analysis, and only this is allowed:
@@ -18,7 +21,10 @@ own analysis, and only this is allowed:
 * Call Django ORM code: a model through a stock ``Manager``, lazy QuerySet
   methods, and the classes and functions of ``django.db.models`` and
   ``django.contrib.postgres`` (``Q``, ``F``, ``Count``, ``Now``, ...).
-* Use a parameter as a value: an argument, or an operand.
+* Use a parameter as a value: an argument of the ORM, or an operand of an ORM
+  expression such as ``F("score") + step``. Python arithmetic on a parameter
+  is refused, and so is a value that a constructor builds from one
+  (``date(year, 1, 1)``): Django must be given the parameter itself.
 * Read a module-level constant of a plain, immutable type.
 
 Anything else raises :class:`NotEligible`, and the route stays a normal
@@ -120,6 +126,8 @@ class _Checker:
         self._outer: dict[str, Any] = {**closure.builtins, **closure.globals, **closure.nonlocals}
         # The local names assigned so far, and what each one holds.
         self._locals: dict[str, str] = {}
+        # The local names whose value was made from a parameter.
+        self._from_params: set[str] = set()
 
     def check(self) -> None:
         for statement in self._definition.body:
@@ -136,10 +144,15 @@ class _Checker:
             if node.value is None:
                 return
             kind = self._expression(node.value)
+            from_param = kind == _VALUE and self._uses_param(node.value)
             for target in targets:
                 if not isinstance(target, ast.Name):
                     self._refuse(node, "an assignment to something other than a name")
                 self._locals[target.id] = kind
+                if from_param:
+                    self._from_params.add(target.id)
+                else:
+                    self._from_params.discard(target.id)
         elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
             pass  # a docstring
         elif not isinstance(node, ast.Pass):
@@ -174,11 +187,23 @@ class _Checker:
             return self._expression(node.value)
         if isinstance(node, ast.BinOp):
             kinds = {self._expression(node.left), self._expression(node.right)}
+            if kinds == {_VALUE} and self._uses_param(node):
+                self._refuse(node, "arithmetic on a parameter, which Django must be given as it is")
             # qs1 | qs2 is a QuerySet. Q(...) | Q(...) and F("a") + 1 are expressions.
             return next(kind for kind in (_QUERYSET, _EXPRESSION, _VALUE) if kind in kinds)
         if isinstance(node, ast.UnaryOp) and not isinstance(node.op, ast.Not):
-            return self._expression(node.operand)
+            kind = self._expression(node.operand)
+            if kind == _VALUE and self._uses_param(node):
+                self._refuse(node, "arithmetic on a parameter, which Django must be given as it is")
+            return kind
         self._refuse(node, _construct_name(node))
+
+    def _uses_param(self, node: ast.AST) -> bool:
+        """Return whether an expression is made from a parameter of the function."""
+        return any(
+            isinstance(part, ast.Name) and (part.id in self._params or part.id in self._from_params)
+            for part in ast.walk(node)
+        )
 
     def _name(self, node: ast.Name) -> str:
         if node.id in self._params:
@@ -210,7 +235,13 @@ class _Checker:
             self._expression(argument)
         for keyword in node.keywords:
             self._expression(keyword.value)
-        return self._callee(node.func)
+        kind = self._callee(node.func)
+        # Only a constructor such as date() gives back a plain value.
+        if kind == _VALUE and self._uses_param(node):
+            self._refuse(
+                node, f"{ast.unparse(node.func)}() of a parameter, which Django must be given as it is"
+            )
+        return kind
 
     def _callee(self, func: ast.expr) -> str:
         """Check what a call calls, and return what the call gives back."""

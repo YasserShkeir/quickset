@@ -44,6 +44,10 @@ Found by running the same tests on both.
 | With psycopg 3, Django binds an int for an integer column as `Int2`, `Int4` or `Int8`. | The plan must bind the same wrapper. |
 | Django writes a slice (`[:n]`) into the SQL text, not into the parameters. | A slice with a parameter cannot be captured as one statement. |
 | A `__date` lookup on a datetime puts the name of the active time zone into the parameters. | Such a statement depends on state outside the request parameters. |
+| `iexact` is `UPPER(col) = UPPER(%s)` on PostgreSQL, with the value as it is. On SQLite it is `LIKE %s ESCAPE '\'`, and Django escapes `%`, `_` and `\` in the value. Checked with Django 6.1.4 on 2026-12-03. | A value can be derived for some strings only. A sample string must contain those characters, or the placeholder passes for the parameter. Version 0.1.0 had plain samples. |
+| `filter(id__in=[a, b])` compiles to `IN (%s, %s)`, and to `IN (%s)` when `a == b`: Django removes duplicates. | The plan keeps two placeholders and binds the value twice. The text differs and the rows are the same. |
+| On Oracle, `filter(name="")` compiles to `IS NULL`. Read in `Query.build_lookup`, not run. | The empty string needs a run of its own. |
+| Django turns psycopg's prepared statements off (`prepare_threshold = None`) and binds on the client, unless `OPTIONS` has `server_side_binding` and `prepare_threshold`. | A prepared statement is not what a Django project has by default. See "Prepared statements" in BENCHMARKS.md. |
 | An integer expression such as `Count()` has the converter `int(value)`. A `JSONField` has `from_db_value`. On PostgreSQL the backend itself adds none. | The plan tier applies the converters of the field or the expression. |
 | pytest-django creates the test database only for tests with the `django_db` marker. | The test session creates it itself (`tests/conftest.py`). |
 

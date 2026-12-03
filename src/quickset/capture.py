@@ -12,6 +12,11 @@ statements are compared:
   quickset cannot reproduce. The route is then not eligible, and stays a
   normal Django-Bolt route.
 
+A run can only show what Django does with the values of that run. So the
+samples are chosen to be the values that Django treats in a way of its own:
+both ends of every range of an ``int`` (see :mod:`quickset.plan`), strings
+with the characters that an escape changes, and the empty string.
+
 See :mod:`quickset.plan` for why one route can have several statements.
 """
 
@@ -57,6 +62,16 @@ _ZONES = (
     datetime.timezone(datetime.timedelta(hours=-11), "quickset_zone_a"),
     datetime.timezone(datetime.timedelta(hours=13), "quickset_zone_b"),
 )
+
+# What every sample string contains. Django sometimes binds a value that it
+# derived from a string, and for some strings only: `iexact` is a LIKE on
+# SQLite, and Django escapes the wildcards and the backslash in the value. A
+# sample without those characters comes out unchanged, and the placeholder
+# would pass for the parameter itself. So a sample has the characters that an
+# escape or a normaliser changes: the LIKE wildcards and the backslash, both
+# quotes, both cases of a letter, and an accented letter in its composed and
+# its decomposed form. White space at both ends is added in _str_samples.
+_MARKS = "%_\\'\"Qq\u00e9e\u0301"
 
 # The range of a candidate axis that holds small positive numbers. Other
 # parameters keep a value from it while one parameter is examined.
@@ -189,8 +204,20 @@ def _samples(
         value = bool(index)
         return value, value
     if spec.kind is ParamKind.STR:
-        return f"quickset-a-{position}", f"quickset-b-{position}"
+        return _str_samples(position)
     return _int_samples(*axis.bounds(index), offset=0 if exact else position + 1)
+
+
+def _str_samples(position: int) -> tuple[str, str]:
+    """Return the two sample strings of the parameter at ``position``.
+
+    Both contain ``_MARKS`` and have white space at both ends. They differ in
+    length and at every index, counted from the start and from the end. So a
+    value that Django derives from the string, from a part of it or from its
+    length is not the same in the two runs, and cannot pass for a constant.
+    """
+    tag = chr(0x3B1 + position)  # one Greek letter for each parameter
+    return f" a{_MARKS}{tag}\t", f"\t{_MARKS}{tag}bc "
 
 
 def _base_runs(params: Sequence[ParamSpec]) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -250,14 +277,29 @@ def _find_axis(tracer: _Tracer, spec: ParamSpec, params: Sequence[ParamSpec]) ->
     return Axis(spec.name, ParamKind.INT, cuts)
 
 
+def _with_empty_strings(runs: Sequence[Values]) -> tuple[Values, ...]:
+    """Add a run in which every string parameter is empty, when there is one.
+
+    The empty string can have a meaning of its own: Oracle reads it as NULL,
+    and Django then writes ``IS NULL``. No other sample would show that.
+    """
+    first = runs[0]
+    if not any(isinstance(value, str) for value in first.values()):
+        return tuple(runs)
+    return (*runs, {name: "" if isinstance(value, str) else value for name, value in first.items()})
+
+
 def _statement(tracer: _Tracer, runs: Sequence[Values]) -> Statement | None:
     """Trace each run and return their common statement, or None when empty.
 
-    Each run has its own active time zone, so a statement that depends on the
-    time zone differs between the runs, as one that depends on a value does.
+    The first two runs have different active time zones, so a statement that
+    depends on the time zone differs between them, as one that depends on a
+    value does.
     """
+    runs = _with_empty_strings(runs)
+    zones = [_ZONES[index % len(_ZONES)] for index in range(len(runs))]
     traces = []
-    for run, zone in zip(runs, _ZONES, strict=True):
+    for run, zone in zip(runs, zones, strict=True):
         with timezone.override(zone):
             traces.append(tracer.trace(run))
     first = traces[0]
@@ -270,16 +312,16 @@ def _statement(tracer: _Tracer, runs: Sequence[Values]) -> Statement | None:
     if first.sql is None:
         return None
     slots = tuple(
-        _slot([trace.args[position] for trace in traces], runs) for position in range(len(first.args))
+        _slot([trace.args[position] for trace in traces], runs, zones) for position in range(len(first.args))
     )
     return Statement(first.sql, slots)
 
 
-def _slot(seen: Sequence[Any], runs: Sequence[Values]) -> Slot:
+def _slot(seen: Sequence[Any], runs: Sequence[Values], zones: Sequence[datetime.tzinfo]) -> Slot:
     """Decide what one placeholder holds, from its value in each run."""
     if all(_same(value, seen[0]) for value in seen):
         return Slot(value=seen[0])
-    if all(_same(value, zone.tzname(None)) for value, zone in zip(seen, _ZONES, strict=True)):
+    if all(_same(value, zone.tzname(None)) for value, zone in zip(seen, zones, strict=True)):
         raise NotEligible(
             "time-zone",
             "the query depends on the active time zone (for example a __date lookup on a datetime), "
