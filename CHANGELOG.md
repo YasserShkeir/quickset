@@ -17,6 +17,31 @@ minor version may change the API.
   prepared statements off and on, beside plain Django views whose SQL is fixed
   once. The results are in `docs/BENCHMARKS.md`, under "Prepared statements".
 
+## [0.1.1] - 2026-12-03
+
+### Fixed
+
+- A `str` parameter in a lookup whose value Django escapes was bound without
+  the escaping. On SQLite, MySQL and other databases where Django writes
+  `iexact` as a LIKE, Django escapes `%`, `_` and `\` in the value, and the
+  plan tier did not. Such a route could return other rows than Django for a
+  value with one of those characters. It is now refused and stays an ordinary
+  Django-Bolt route. PostgreSQL, the only database that is tested, was not
+  affected: there Django binds the value as it is.
+
+### Changed
+
+- The sample strings of a capture carry the characters that an escape or a
+  normaliser changes, and the two samples of a string differ in length and at
+  every index. One more run has every string empty. A value that Django
+  derives from a string for some strings only is now seen, and the route is
+  refused.
+- Python arithmetic on a parameter (`score % 7`, `-score`) and a value that a
+  constructor builds from one (`date(year, 1, 1)`) are refused by the source
+  check, with the reason `not-pure`. They were refused before as
+  `derived-value`, except where two samples happened to give the same result.
+  An operand of an ORM expression, as in `F("score") + step`, is still allowed.
+
 ## [0.1.0] - 2026-12-02
 
 The first release.
@@ -43,5 +68,6 @@ The first release.
 - The `QUICKSET` setting: `TIER`, `MAX_CASES`, `NATIVE_POOL_SIZE`,
   `NATIVE_WORKER_THREADS`, `NATIVE_ALLOW_CONNECTION_RECEIVERS`.
 
-[Unreleased]: https://github.com/YasserShkeir/quickset/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/YasserShkeir/quickset/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/YasserShkeir/quickset/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/YasserShkeir/quickset/releases/tag/v0.1.0

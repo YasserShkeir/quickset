@@ -78,6 +78,15 @@ def stock_named_manager():
     return Note.objects.all()
 
 
+def expression_with_a_parameter(step: int):
+    # Django gets `step` itself, as an operand of an ORM expression.
+    return Article.objects.filter(rank__gte=F("score") + step).annotate(more=Value(step))
+
+
+def arithmetic_on_constants():
+    return Article.objects.all()[: PAGE_SIZE * 2]
+
+
 @pytest.mark.parametrize(
     ("fn", "params"),
     [
@@ -90,6 +99,8 @@ def stock_named_manager():
         (pure_constructors, []),
         (module_level_queryset, ["score"]),
         (stock_named_manager, []),
+        (expression_with_a_parameter, ["step"]),
+        (arithmetic_on_constants, []),
     ],
 )
 def test_a_function_that_only_builds_a_queryset_is_accepted(fn, params: list[str]) -> None:
@@ -172,6 +183,24 @@ def calls_a_builtin(score: int):
     return Article.objects.filter(score=abs(score))
 
 
+def arithmetic_on_a_parameter(score: int):
+    # 0 % 7 and 32767 % 7 are both 0: two samples can hide that the value changes.
+    return Article.objects.filter(score__gte=score % 7)
+
+
+def negates_a_parameter(score: int):
+    return Article.objects.filter(score__gte=-score)
+
+
+def arithmetic_on_a_local_name(score: int):
+    wanted = score
+    return Article.objects.filter(score__gte=wanted * 2)
+
+
+def builds_a_value_from_a_parameter(year: int):
+    return Article.objects.filter(published_on__gte=datetime.date(year, 1, 1))
+
+
 @pytest.mark.parametrize(
     ("fn", "params", "mentions"),
     [
@@ -192,6 +221,10 @@ def calls_a_builtin(score: int):
         (awaits, ["article_id"], "await"),
         (loops, [], "a loop"),
         (calls_a_builtin, ["score"], "abs()"),
+        (arithmetic_on_a_parameter, ["score"], "arithmetic on a parameter"),
+        (negates_a_parameter, ["score"], "arithmetic on a parameter"),
+        (arithmetic_on_a_local_name, ["score"], "arithmetic on a parameter"),
+        (builds_a_value_from_a_parameter, ["year"], "datetime.date() of a parameter"),
     ],
 )
 def test_a_function_that_could_freeze_or_hide_a_value_is_refused(

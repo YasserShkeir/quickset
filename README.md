@@ -88,9 +88,9 @@ SQL, and quickset compares what it wrote.
 
 **1. Check the code.** quickset reads the source of the function. It may
 assign, return, call the Django ORM through a stock manager, and use its
-parameters. A clock, the current request, a custom manager, a branch or a loop
-is refused. The sample runs cannot detect a value that comes from one of them,
-and the recording would freeze it:
+parameters. A clock, the current request, a custom manager, a branch, a loop
+or Python arithmetic on a parameter is refused. The sample runs cannot detect a
+value that comes from one of them, and the recording would freeze it:
 
 ```python
 Article.objects.filter(day=date.today())          # the day of the capture, for ever
@@ -117,7 +117,9 @@ the `Int4` wrapper that Django put around it. A placeholder with the same value
 in both runs is a constant. Anything else is a value that Django derived from
 the parameter (`icontains` wraps the text in `%`), and the route is not
 eligible. The two runs also use different time zones, so a statement that
-contains the active time zone is found and refused.
+contains the active time zone is found and refused. A sample string has the
+characters that Django escapes for a LIKE, and one more run has every string
+empty, so a value that Django changes for some strings only is seen too.
 
 **4. Keep the plan.** Django does not always write the same text for one
 QuerySet. It depends on the value:
@@ -231,7 +233,8 @@ A route reaches the `plan` tier when:
 - its parameters are plain `int`, `str` or `bool`, from the path or the query;
 - its response is `list[Struct]` or `Struct`, with no nested Struct;
 - its function only builds a QuerySet from its parameters: no branch, no clock,
-  no request state, no custom manager (see "Purity" in [docs/DESIGN.md](docs/DESIGN.md));
+  no request state, no custom manager, no arithmetic on a parameter (see
+  "Purity" in [docs/DESIGN.md](docs/DESIGN.md));
 - the SQL does not depend on a value in a way quickset cannot reproduce
   (`icontains`, a slice with a parameter, a `__date` lookup).
 
@@ -248,6 +251,8 @@ Some common cases:
 | `filter(tenant=current_tenant())` | `orm` | Request state. Every request would get the tenant of the capture. |
 | a custom manager, `Article.published.all()` | `orm` | A manager can hide a clock or request state. |
 | `filter(title__icontains=q)` | `orm`, for now | Django derives the bound value from `q`. |
+| `filter(title__iexact=q)` on SQLite or MySQL | `orm` | There the lookup is a LIKE, and Django escapes the value. On PostgreSQL the value is bound as it is, and the route qualifies. |
+| `filter(score__gte=min_score * 2)` | `orm` | Django must be given the parameter itself. `F("score") + step` is fine. |
 | a slice with a parameter, `[:limit]` | `orm`, for now | Django writes the number into the SQL text. |
 | `auth=` or guards | `plan` | Django-Bolt runs no authentication for a native route. |
 | a `DecimalField` or `JSONField` column | `plan`, for now | The native executor does not write them yet. |

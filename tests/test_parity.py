@@ -90,6 +90,15 @@ URLS = [
     "/by-title?title=100%",
     "/by-title?title=" + "x" * 9000,
     "/by-title?title=plain&ignored=" + "x" * 9000,
+    # iexact: on PostgreSQL the value is bound as it is, with its LIKE characters.
+    "/by-title-any-case",
+    "/by-title-any-case?title=",
+    "/by-title-any-case?title=PLAIN",
+    "/by-title-any-case?title=" + quote("PERCENT % AND UNDERSCORE _ SIGNS"),
+    "/by-title-any-case?title=" + quote("percent x and underscore y signs"),
+    "/by-title-any-case?title=" + quote("percent %"),
+    "/by-title-any-case?title=" + quote("TRAILING BACKSLASH \\"),
+    "/by-title-any-case?title=" + quote("NON-ASCII: É Ü Ñ Ж 日本語"),
     # Two ints, on a column with a small range.
     "/by-rank",
     *[

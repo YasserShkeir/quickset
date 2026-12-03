@@ -103,6 +103,11 @@ async def by_title(title: str, published: bool = True) -> list[ArticleOut]:
     return Article.objects.filter(title=title, published=published).order_by("id")
 
 
+async def by_title_any_case(title: str) -> list[ArticleOut]:
+    """On PostgreSQL, `iexact` compares with UPPER() and Django binds the value as it is."""
+    return Article.objects.filter(title__iexact=title).order_by("id")
+
+
 async def by_rank(low: int, high: int = 100) -> list[ArticleOut]:
     return Article.objects.filter(rank__gte=low, rank__lte=high).order_by("rank", "id")
 
@@ -191,6 +196,7 @@ ROUTES: tuple[RouteCase, ...] = (
     RouteCase("/articles/{article_id}", get_article, Tier.NATIVE),
     RouteCase("/by-slug/{slug}", get_by_slug, Tier.NATIVE),
     RouteCase("/by-title", by_title, Tier.NATIVE),
+    RouteCase("/by-title-any-case", by_title_any_case, Tier.NATIVE),
     RouteCase("/by-rank", by_rank, Tier.NATIVE),
     RouteCase("/fewer-views", fewer_views, Tier.NATIVE),
     RouteCase("/brief", brief, Tier.NATIVE),
