@@ -3,13 +3,15 @@
     make bench                      (in the dev container, master environment)
     make bench-released             (the same, on django-bolt from PyPI)
     make bench-django               (plain Django on gunicorn and uvicorn, next to Django-Bolt)
+    make bench-prepared             (prepared statements in PostgreSQL, off and on, next to quickset)
     python bench/run.py --seconds 8 --connections 64
 
 A variant runs only where it can be served. A release of Django-Bolt without
 native routes and event-loop reads gets two: plain Django-Bolt, and the plan
 tier. The plain Django variants (bench/plain_django.py) run when asked for
 with --variants, because they answer another question: what Django-Bolt gives
-over Django alone.
+over Django alone. So do the variants that prepare their statements in
+PostgreSQL: they show what a prepared statement saves, and what it does not.
 
 For each workload, every variant runs the same query and returns the same
 bytes. The script checks that first, and stops if they differ. Then it loads
@@ -81,6 +83,11 @@ ON_LOOP = (("BENCH_ASYNC_ORM_ON_LOOP", "1"),)
 # Plain Django: its own settings, with no Django-Bolt and no quickset in them.
 PLAIN_DJANGO = (("DJANGO_SETTINGS_MODULE", "bench.plain_settings"),)
 PLAIN_DJANGO_ASYNC = (*PLAIN_DJANGO, ("BENCH_DJANGO_ASYNC", "1"), ("BENCH_DJANGO_POOL", "1"))
+# psycopg prepares each statement in PostgreSQL, once for a connection. Django's
+# default is to bind values on the client and to prepare nothing.
+PREPARED = (("BENCH_PG_PREPARE", "1"),)
+# Plain Django views whose SQL is fixed when the process starts: no ORM work for a request.
+FIXED_SQL = (*PLAIN_DJANGO, ("BENCH_DJANGO_FIXED_SQL", "1"))
 
 # Every variant is compared with this one.
 BASELINE = "bolt"
@@ -110,9 +117,35 @@ VARIANTS = (
     Variant(
         "django-async", "Django alone, uvicorn, async views", "/django", PLAIN_DJANGO_ASYNC, PLAIN, "uvicorn"
     ),
+    Variant(
+        "django-prepared",
+        "Django alone, statements prepared in PostgreSQL",
+        "/django",
+        (*PLAIN_DJANGO, *PREPARED),
+        PLAIN,
+        "gunicorn-sync",
+    ),
+    Variant(
+        "django-fixed",
+        "Django alone, SQL fixed once (no ORM for a request)",
+        "/django",
+        FIXED_SQL,
+        PLAIN,
+        "gunicorn-sync",
+    ),
+    Variant(
+        "django-fixed-prepared",
+        "Django alone, SQL fixed once and prepared in PostgreSQL",
+        "/django",
+        (*FIXED_SQL, *PREPARED),
+        PLAIN,
+        "gunicorn-sync",
+    ),
+    Variant("bolt-prepared", "Django-Bolt, statements prepared in PostgreSQL", "/bolt", PREPARED),
+    Variant("plan-prepared", "quickset, plan tier, statements prepared in PostgreSQL", "/plan", PREPARED),
 )
-# The plain Django variants run only when --variants names them.
-DEFAULT_VARIANTS = tuple(variant.name for variant in VARIANTS if variant.needs != PLAIN)
+# The other variants run only when --variants names them.
+DEFAULT_VARIANTS = ("bolt", "plan", "native", "bolt-loop", "plan-loop")
 
 # How each kind of server is started, after `python`.
 SERVERS = {
@@ -402,7 +435,7 @@ def settings_of(args: argparse.Namespace) -> dict[str, int | bool]:
 # The report
 
 
-def conditions(args: argparse.Namespace, features: set[str], plain: bool) -> dict[str, str]:
+def conditions(args: argparse.Namespace, features: set[str], plain: bool, prepared: bool) -> dict[str, str]:
     import django
     import msgspec
     import psycopg
@@ -438,6 +471,16 @@ def conditions(args: argparse.Namespace, features: set[str], plain: bool) -> dic
         "load": f"wrk in the server's container, on CPUs {args.load_cpus or 'any'}, {args.threads} threads, "
         f"{args.connections} connections, {args.seconds} s for each run, median of {args.runs} runs",
         "access log": "off for every variant",
+        **(
+            {
+                "prepared statements": "only where a variant says so: `server_side_binding` and "
+                "`prepare_threshold = 0` in Django's database OPTIONS, so psycopg prepares each statement "
+                "once for a connection. Django's default, in every other variant, is to bind on the client "
+                "and to prepare nothing"
+            }
+            if prepared
+            else {}
+        ),
     }
 
 
@@ -545,7 +588,12 @@ def main() -> None:
     if bad:
         raise SystemExit(f"{bad} response(s) were not 2xx. The numbers of this run are not valid.")
 
-    facts = conditions(args, features, plain=any(variant.needs == PLAIN for variant in variants))
+    facts = conditions(
+        args,
+        features,
+        plain=any(variant.needs == PLAIN for variant in variants),
+        prepared=any(set(PREPARED) <= set(variant.env) for variant in variants),
+    )
     document = {
         "conditions": facts,
         "settings": settings_of(args),

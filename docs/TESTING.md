@@ -9,6 +9,7 @@ make test            # every test, in all three runs (see below)
 make bench           # the benchmark and its charts; about 15 minutes
 make bench-released  # the benchmark on django-bolt from PyPI; about 5 minutes
 make bench-django    # Django alone, next to django-bolt from PyPI; about 10 minutes
+make bench-prepared  # prepared statements in PostgreSQL, off and on, next to the plan tier; about 20 minutes
 make figures         # draw the charts and the README's diagrams again, with no new benchmark
 make lint            # ruff, the format check and mypy
 make shell           # a shell in the container

@@ -6,6 +6,11 @@ from tests.project.settings import *  # noqa: F403
 from tests.project.settings import DATABASES
 
 DATABASES["default"]["NAME"] = os.environ.get("QUICKSET_BENCH_DB", "quickset_bench")
+if os.environ.get("BENCH_PG_PREPARE") == "1":
+    # Django binds values on the client and prepares nothing, by default. These
+    # two options make psycopg prepare each statement in PostgreSQL the first
+    # time a connection runs it (`make bench-prepared`).
+    DATABASES["default"].setdefault("OPTIONS", {}).update(server_side_binding=True, prepare_threshold=0)
 
 ROOT_URLCONF = "bench.urls"
 BOLT_API = ["bench.api:api"]

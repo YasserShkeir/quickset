@@ -12,6 +12,10 @@ minor version may change the API.
 - `make bench-django`: the benchmark's queries as plain Django views on
   gunicorn and uvicorn, next to Django-Bolt. The results are in
   `docs/BENCHMARKS.md`, under "Django alone".
+- `make bench-prepared`: what a prepared statement in PostgreSQL saves, next to
+  what the plan tier saves. Plain Django, Django-Bolt and the plan tier run with
+  prepared statements off and on, beside plain Django views whose SQL is fixed
+  once. The results are in `docs/BENCHMARKS.md`, under "Prepared statements".
 
 ## [0.1.0] - 2026-12-02
 
