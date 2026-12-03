@@ -1,0 +1,96 @@
+{
+  "conditions": {
+    "date": "2026-12-03 16:15 UTC",
+    "machine": "aarch64, 11 CPUs visible, Linux 6.12.54-linuxkit",
+    "python": "3.13.18",
+    "django": "6.1.4",
+    "django-bolt": "0.13.0 (the release on PyPI)",
+    "msgspec": "0.23.0",
+    "psycopg": "3.3.9",
+    "server": "1 process for each variant, on CPUs 0-3; Django-Bolt with runbolt",
+    "database": "PostgreSQL 17 in a second container, on its own CPUs (compose.bench.yaml), 2000 articles",
+    "load": "wrk in the server's container, on CPUs 4-5, 2 threads, 64 connections, 8 s for each run, median of 5 runs",
+    "access log": "off for every variant",
+    "prepared statements": "only where a variant says so: `server_side_binding` and `prepare_threshold = 0` in Django's database OPTIONS, so psycopg prepares each statement once for a connection. Django's default, in every other variant, is to bind on the client and to prepare nothing"
+  },
+  "settings": {
+    "seconds": 8,
+    "runs": 5,
+    "connections": 64,
+    "pinned": true
+  },
+  "measurements": [
+    {
+      "workload": "list",
+      "variant": "bolt",
+      "requests_per_second": 2913.92,
+      "p50_ms": 21.24,
+      "p99_ms": 45.08,
+      "cpu_us_per_request": 389.1183106986249,
+      "lowest_requests_per_second": 2239.61,
+      "highest_requests_per_second": 2957.47,
+      "bad_responses": 0,
+      "socket_errors": 0
+    },
+    {
+      "workload": "page",
+      "variant": "bolt",
+      "requests_per_second": 1816.19,
+      "p50_ms": 32.78,
+      "p99_ms": 108.6,
+      "cpu_us_per_request": 642.0830209256357,
+      "lowest_requests_per_second": 1600.93,
+      "highest_requests_per_second": 1891.63,
+      "bad_responses": 0,
+      "socket_errors": 0
+    },
+    {
+      "workload": "detail",
+      "variant": "bolt",
+      "requests_per_second": 2991.04,
+      "p50_ms": 20.46,
+      "p99_ms": 40.7,
+      "cpu_us_per_request": 385.10911424903713,
+      "lowest_requests_per_second": 1979.77,
+      "highest_requests_per_second": 3439.75,
+      "bad_responses": 0,
+      "socket_errors": 0
+    },
+    {
+      "workload": "list",
+      "variant": "bolt-prepared",
+      "requests_per_second": 2789.3,
+      "p50_ms": 21.83,
+      "p99_ms": 66.96,
+      "cpu_us_per_request": 407.1755250654942,
+      "lowest_requests_per_second": 2577.21,
+      "highest_requests_per_second": 2837.97,
+      "bad_responses": 0,
+      "socket_errors": 0
+    },
+    {
+      "workload": "page",
+      "variant": "bolt-prepared",
+      "requests_per_second": 1957.85,
+      "p50_ms": 31.38,
+      "p99_ms": 53.37,
+      "cpu_us_per_request": 594.5604048070836,
+      "lowest_requests_per_second": 1914.23,
+      "highest_requests_per_second": 1987.3,
+      "bad_responses": 0,
+      "socket_errors": 0
+    },
+    {
+      "workload": "detail",
+      "variant": "bolt-prepared",
+      "requests_per_second": 3419.3,
+      "p50_ms": 18.35,
+      "p99_ms": 30.65,
+      "cpu_us_per_request": 337.22155601584365,
+      "lowest_requests_per_second": 3380.83,
+      "highest_requests_per_second": 3468.52,
+      "bad_responses": 0,
+      "socket_errors": 0
+    }
+  ]
+}

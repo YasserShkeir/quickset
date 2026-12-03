@@ -29,6 +29,11 @@ if os.environ.get("BENCH_DJANGO_POOL") == "1":
     DATABASES["default"]["OPTIONS"] = {"pool": True}
 else:
     DATABASES["default"]["CONN_MAX_AGE"] = None
+if os.environ.get("BENCH_PG_PREPARE") == "1":
+    # Django binds values on the client and prepares nothing, by default. These
+    # two options make psycopg prepare each statement in PostgreSQL the first
+    # time a connection runs it (`make bench-prepared`).
+    DATABASES["default"].setdefault("OPTIONS", {}).update(server_side_binding=True, prepare_threshold=0)
 
 LOGGING = {
     "version": 1,

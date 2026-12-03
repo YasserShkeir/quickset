@@ -16,6 +16,11 @@ django-bolt that PyPI has: the same three queries as plain Django views
 (`bench/plain_django.py`), on gunicorn and on uvicorn. It writes
 `bench/results/django.json` and `django.md`.
 
+`make bench-prepared` asks what a prepared statement in PostgreSQL saves, next
+to what the plan tier saves: plain Django, Django-Bolt and the plan tier, each
+with prepared statements off and on, and plain Django views whose SQL is fixed
+once. It writes `bench/results/prepared.json` and `prepared.md`.
+
 ## What is compared
 
 Each workload is one query with one response, served five ways by the same server:
@@ -223,6 +228,119 @@ does more work for a request than these views do. That was not measured.
 | Django-Bolt | 3,387 | 3,364 to 3,410 | 1.00x | 18.43 ms | 34.87 ms | 341 µs |
 <!-- django:end -->
 
+## Prepared statements
+
+A prepared statement lets PostgreSQL parse and plan a statement once for a
+connection. Is that the saving of the plan tier? `make bench-prepared` measures
+the two, apart and together.
+
+- **Prepared statements, by Django's own switch.** By default Django binds
+  values on the client and prepares nothing. With `"server_side_binding": True`
+  and `"prepare_threshold": 0` in the `OPTIONS` of the database, psycopg
+  prepares each statement the first time a connection runs it. Django still
+  builds and compiles the QuerySet for every request. This is measured under
+  plain Django, under Django-Bolt and under the plan tier.
+- **The SQL fixed once.** Plain Django views that compile each QuerySet when
+  the process starts. For a request they bind the value and read the rows, and
+  the ORM builds nothing (`bench/plain_django.py`, "the SQL fixed once"). This
+  is what a prepared-statement extension for the ORM does, written by hand. It
+  is measured with the statement prepared in PostgreSQL and without.
+
+Two such extensions were tried first. Neither runs on this stack (Python 3.13,
+Django 6.1, psycopg 3): django-prepared-query 0.3.1, of 2018, does not import
+on Python 3.10 or later, and django-query-preparer 1.0.1, of 2020, imports
+psycopg2 and fails when it compiles a QuerySet on Django 6.1.
+
+The views with fixed SQL are not right for every value. They keep one
+statement, and Django writes other SQL for some values (see "Why a route can
+have several statements" in [DESIGN.md](DESIGN.md)). They are here to show
+what the approach can save.
+
+**This run was made while the laptop was in use**, so its figures are lower and
+less steady than those of the other runs: Django-Bolt answered 2,405 requests a
+second on the 10-row route here, and 2,743 in the run under "Django alone".
+Compare the rows of these tables with each other, and not with another table.
+
+<!-- prepared:start -->
+| Condition | Value |
+| --- | --- |
+| date | 2026-12-03 16:09 UTC |
+| machine | aarch64, 11 CPUs visible, Linux 6.12.54-linuxkit |
+| python | 3.13.18 |
+| django | 6.1.4 |
+| django-bolt | 0.13.0 (the release on PyPI) |
+| msgspec | 0.23.0 |
+| psycopg | 3.3.9 |
+| server | 1 process for each variant, on CPUs 0-3; Django-Bolt with runbolt; plain Django with gunicorn 27.0.1 and uvicorn 0.55.0, no middleware, a connection that stays open (a pool for the async views) |
+| database | PostgreSQL 17 in a second container, on its own CPUs (compose.bench.yaml), 2000 articles |
+| load | wrk in the server's container, on CPUs 4-5, 2 threads, 64 connections, 8 s for each run, median of 5 runs |
+| access log | off for every variant |
+| prepared statements | only where a variant says so: `server_side_binding` and `prepare_threshold = 0` in Django's database OPTIONS, so psycopg prepares each statement once for a connection. Django's default, in every other variant, is to bind on the client and to prepare nothing |
+
+### 10 rows, filtered and ordered
+
+`GET /list?min_score=10`
+
+| Variant | Requests/s | Slowest to fastest run | vs Django-Bolt | p50 | p99 | Server CPU per request |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Django alone, gunicorn, 1 sync worker | 1,927 | 1,658 to 2,069 | 0.80x | 30.89 ms | 92.89 ms | 435 µs |
+| Django alone, statements prepared in PostgreSQL | 2,206 | 2,166 to 2,208 | 0.92x | 28.42 ms | 33.84 ms | 401 µs |
+| Django alone, SQL fixed once (no ORM for a request) | 3,204 | 2,651 to 3,421 | 1.33x | 18.68 ms | 75.61 ms | 228 µs |
+| Django alone, SQL fixed once and prepared in PostgreSQL | 3,313 | 3,200 to 3,495 | 1.38x | 17.24 ms | 84.13 ms | 244 µs |
+| Django-Bolt | 2,405 | 2,253 to 2,595 | 1.00x | 24.57 ms | 73.53 ms | 474 µs |
+| quickset, plan tier | 4,812 | 4,074 to 5,289 | 2.00x | 11.44 ms | 28.90 ms | 261 µs |
+| Django-Bolt, statements prepared in PostgreSQL | 2,588 | 2,418 to 2,753 | 1.08x | 23.39 ms | 60.46 ms | 440 µs |
+| quickset, plan tier, statements prepared in PostgreSQL | 5,129 | 4,964 to 5,210 | 2.13x | 11.27 ms | 29.59 ms | 244 µs |
+
+### 100 rows
+
+`GET /page?min_score=10`
+
+| Variant | Requests/s | Slowest to fastest run | vs Django-Bolt | p50 | p99 | Server CPU per request |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Django alone, gunicorn, 1 sync worker | 1,383 | 1,083 to 1,454 | 0.84x | 43.68 ms | 92.55 ms | 608 µs |
+| Django alone, statements prepared in PostgreSQL | 1,493 | 1,484 to 1,519 | 0.90x | 41.60 ms | 53.66 ms | 574 µs |
+| Django alone, SQL fixed once (no ORM for a request) | 1,855 | 1,750 to 2,061 | 1.12x | 31.17 ms | 314.62 ms | 413 µs |
+| Django alone, SQL fixed once and prepared in PostgreSQL | 1,774 | 1,680 to 2,009 | 1.07x | 31.81 ms | 158.40 ms | 447 µs |
+| Django-Bolt | 1,655 | 1,588 to 1,708 | 1.00x | 35.66 ms | 80.96 ms | 705 µs |
+| quickset, plan tier | 2,482 | 1,742 to 2,759 | 1.50x | 21.98 ms | 85.07 ms | 507 µs |
+| Django-Bolt, statements prepared in PostgreSQL | 1,648 | 1,556 to 1,736 | 1.00x | 35.65 ms | 99.73 ms | 703 µs |
+| quickset, plan tier, statements prepared in PostgreSQL | 2,469 | 2,141 to 2,636 | 1.49x | 22.63 ms | 58.48 ms | 508 µs |
+
+### 1 row by primary key
+
+`GET /detail/1234`
+
+| Variant | Requests/s | Slowest to fastest run | vs Django-Bolt | p50 | p99 | Server CPU per request |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Django alone, gunicorn, 1 sync worker | 2,223 | 1,756 to 2,365 | 0.75x | 26.17 ms | 84.28 ms | 376 µs |
+| Django alone, statements prepared in PostgreSQL | 2,425 | 1,896 to 2,540 | 0.82x | 24.19 ms | 134.59 ms | 364 µs |
+| Django alone, SQL fixed once (no ORM for a request) | 3,702 | 3,248 to 3,943 | 1.25x | 15.55 ms | 211.53 ms | 207 µs |
+| Django alone, SQL fixed once and prepared in PostgreSQL | 4,275 | 3,066 to 4,314 | 1.45x | 14.64 ms | 27.26 ms | 191 µs |
+| Django-Bolt | 2,959 | 2,722 to 2,967 | 1.00x | 20.48 ms | 59.64 ms | 391 µs |
+| quickset, plan tier | 6,057 | 4,899 to 6,214 | 2.05x | 9.71 ms | 20.40 ms | 210 µs |
+| Django-Bolt, statements prepared in PostgreSQL | 2,136 | 1,749 to 2,663 | 0.72x | 24.98 ms | 159.45 ms | 531 µs |
+| quickset, plan tier, statements prepared in PostgreSQL | 5,801 | 5,681 to 5,968 | 1.96x | 9.94 ms | 26.88 ms | 220 µs |
+<!-- prepared:end -->
+
+The two Django-Bolt variants were measured a second time, some minutes later
+(2026-12-03 16:15 UTC, `bench/results/prepared-check.json`), because the first run
+has Django-Bolt slower with prepared statements on one row. Requests per second:
+
+| Route | Run | Django-Bolt | Django-Bolt, statements prepared |
+| --- | --- | ---: | ---: |
+| 10 rows | first | 2,405 | 2,588 |
+| 10 rows | second | 2,914 | 2,789 |
+| 100 rows | first | 1,655 | 1,648 |
+| 100 rows | second | 1,816 | 1,958 |
+| 1 row | first | 2,959 | 2,136 |
+| 1 row | second | 2,991 | 3,419 |
+
+The difference changes its sign between the two runs, on two of the three
+routes. For Django-Bolt, and for the plan tier on it, this machine cannot show
+what a prepared statement changes. The second run is
+`scripts/bench released --output prepared-check --variants bolt,bolt-prepared`.
+
 ## What the numbers say
 
 <!-- reading:start -->
@@ -276,6 +394,36 @@ does more work for a request than these views do. That was not measured.
   time turning 100 rows into Python objects and then into JSON, so the plan
   tier gains less there (2.1 times on the event loop). The native tier
   writes the JSON from the bytes that PostgreSQL sent, and gains 12 times.
+- **A prepared statement saves little here, because the work is not in
+  PostgreSQL.** These figures are from `make bench-prepared`, a run of its own
+  on a busier machine, so compare them with each other only. With prepared
+  statements on, Django alone answered 1.14 times the requests on the 10-row
+  route (2,206 against 1,927), 1.08 times on 100 rows and 1.09 times on one
+  row. PostgreSQL plans the 10-row statement in about 14 µs
+  (`EXPLAIN ANALYZE`). Django spends about 200 µs of CPU in the ORM for the
+  same request, and it does so before a prepared statement is sent.
+- **Under Django-Bolt and the plan tier, the effect of a prepared statement is
+  inside the noise of this machine.** The first run has Django-Bolt at 1.08
+  times on the 10-row route and 0.72 times on one row, and the second run has
+  0.96 times and 1.14 times. The plan tier was at 1.07 times on the 10-row
+  route (5,129 against 4,812), 0.99 times on 100 rows and 0.96 times on one
+  row. Nothing here says that the two add up, and nothing says that they do
+  not. The native tier prepares each statement on its own connections already.
+- **Fixing the SQL once is the large saving, on plain Django too.** A plain
+  Django view that does no ORM work for a request answered 1.66 times the
+  requests of the ORM view on the 10-row route (3,204 against 1,927), for
+  228 µs of CPU where the ORM view uses 435 µs. That is the saving of the plan
+  tier, on another server. An extension that prepares a QuerySet once gives
+  plain Django this saving, for the QuerySets it can handle. Preparing the
+  fixed statement in PostgreSQL added 1.03 times.
+- **What the plan tier adds to a fixed statement is the checking, not the
+  speed.** It finds where each value is bound from an ordinary QuerySet, keeps
+  one statement for each range of values where Django writes other SQL, and
+  refuses a route that it cannot prove. The views with fixed SQL in this
+  benchmark are wrong for a `min_score` outside the range of `integer`.
+- **For prepared statements, read requests per second first.** The CPU of
+  PostgreSQL is not in the column "Server CPU per request", and part of what a
+  prepared statement saves is there.
 - No response was other than 2xx, and wrk reported no socket error, in any run.
   An earlier run of an older version of the script, without CPU pinning,
   counted 4 errors in about a million requests on one native route. That
