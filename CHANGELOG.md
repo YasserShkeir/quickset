@@ -9,12 +9,31 @@ minor version may change the API.
 
 ### Added
 
+- `NATIVE_PREPARED_STATEMENTS`: with False, the native executor sends each
+  query as an unnamed statement, with parse, bind and execute in one message,
+  for a pooler in transaction mode that keeps no prepared statements. When it
+  is not set, it follows `DISABLE_SERVER_SIDE_CURSORS` of the database, which
+  Django's documentation asks for behind such a pooler.
+- CI runs every tier through PgBouncer 1.25 in transaction mode, once with
+  `max_prepared_statements` and once without (`scripts/pgbouncer`).
+- `make bench-stages`, `make bench-spread` and `make bench-latency`: where the
+  time of one read goes, stage by stage; the CPU figure across fresh server
+  processes; and the latency at fixed request rates, with oha.
 - Tests for cases that readers asked about, with no change in behaviour: a
   negated condition on a nullable column, two values in one IN list, request
   values inside CASE and COALESCE, and PostgreSQL full-text search with and
   without `Lexeme`.
-- The README and the design document say that the native tier is not tested
-  behind PgBouncer, and what it needs there.
+
+### Fixed
+
+- After a migration changed a column under a running server, a native route
+  answered 500 until a restart. The executor now prepares the stale statement
+  again, reads an integer column at its new width, and sends a parameter in
+  the column's new type when the value fits. If a pooler still gives the stale
+  statement, that statement is sent unnamed until a restart.
+- The check at startup sent `DEALLOCATE` for the statement that it described,
+  which a pooler that renames statements passes to another one. It now
+  describes the unnamed statement inside a transaction that it rolls back.
 
 ## [0.1.1] - 2026-12-03
 

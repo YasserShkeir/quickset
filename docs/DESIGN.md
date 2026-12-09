@@ -242,16 +242,26 @@ These are real, and `quickset check` prints the first one whenever a route is na
 - When **two** values of one request are invalid, Django-Bolt reports one of
   them, and which one changes between processes. The native tier always reports
   the first parameter of the function.
-- A plan is fixed at startup. A **schema change** needs a restart, as a prepared
-  statement would. The native tier answers 500 when a column type no longer
-  matches. A migration that adds a column and moves the reads to it later, and
-  never changes a type in place, does not meet this.
-- The native tier is **not tested behind PgBouncer**. Its executor keeps
-  prepared statements on its own connections, and the check at startup prepares
-  and describes each statement on Django's connection. In transaction or
-  statement mode both need a PgBouncer that tracks prepared statements
-  (`max_prepared_statements`, version 1.21 or later). The plan tier uses
-  Django's connection as Django does, and is not affected.
+- A plan is fixed at startup, from the model fields of that process. After a
+  **migration** under a running server, the process answers as an old Django
+  process would: its plan keeps the ranges of the old field. The native tier
+  prepares a stale statement again (PostgreSQL says "cached plan must not
+  change result type"), reads an integer column at its new width, and sends a
+  parameter in the column's new type when the value fits. A change to a type
+  that the response cannot hold answers 500, as Django-Bolt does. If a pooler
+  still gives the stale statement after it is prepared again (PgBouncer keeps
+  one server-side statement for each query text), that statement is sent
+  unnamed until a restart, and the log says so.
+- **Behind a pooler in transaction mode**, a named statement can be missing
+  on the next server connection, or another process's statement can carry its
+  name. The executor sends unnamed statements (parse, bind and execute in one
+  message) when `QUICKSET["NATIVE_PREPARED_STATEMENTS"]` is False, or, when it
+  is not set, when the database has `DISABLE_SERVER_SIDE_CURSORS`, which
+  Django's documentation asks for behind such a pooler. A PgBouncer that keeps
+  prepared statements (`max_prepared_statements`, 1.21 or later) works with
+  either. The check at startup describes each statement as the unnamed
+  statement inside a transaction that it rolls back, so it works through any
+  of them. CI runs every tier through PgBouncer 1.25 both ways.
 - django-bolt **0.13.0** answers 500 for a QuerySet whose Struct renames a field
   (`rename="camel"`). Its master branch returns the rows. The plan tier returns
   the rows on both.

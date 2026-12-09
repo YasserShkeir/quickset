@@ -66,7 +66,11 @@ def main() -> None:
     parser.add_argument("--iterations", type=int, default=2000, help="runs of each stage in a round")
     parser.add_argument("--rounds", type=int, default=9, help="rounds; the median is reported")
     parser.add_argument("--output", default="stages", help="the name of the result files in bench/results")
+    parser.add_argument("--server-cpus", default="0", help="the CPUs of this process; empty to pin nothing")
+    parser.add_argument("--load-cpus", default="", help="unused: there is no load generator here")
     args = parser.parse_args()
+    if args.server_cpus:
+        os.sched_setaffinity(0, {int(cpu) for cpu in args.server_cpus.split(",")})
 
     from bench import run
 

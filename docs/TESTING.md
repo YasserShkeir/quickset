@@ -10,6 +10,9 @@ make bench           # the benchmark and its charts; about 15 minutes
 make bench-released  # the benchmark on django-bolt from PyPI; about 5 minutes
 make bench-django    # Django alone, next to django-bolt from PyPI; about 10 minutes
 make bench-prepared  # prepared statements in PostgreSQL, off and on, next to the plan tier; about 20 minutes
+make bench-stages    # where the time of one 10-row read goes, stage by stage, with no HTTP; about 2 minutes
+make bench-spread    # the CPU figure across five fresh server processes for each variant; about 10 minutes
+make bench-latency   # the latency at fixed request rates, with oha; about 5 minutes
 make figures         # draw the charts and the README's diagrams again, with no new benchmark
 make lint            # ruff, the format check and mypy
 make shell           # a shell in the container
@@ -25,11 +28,20 @@ Django-Bolt that people can install today and with the one that has native route
 
 | Run | django-bolt | Tiers that can run | Command | Tests |
 | --- | --- | --- | --- | --- |
-| `released` | 0.13.0 from PyPI | `orm`, `plan` | `make test-released` | 322 pass, 20 skip |
-| `master` | built from the pinned commit `f42ed9e` (2026-11-29) | `orm`, `plan`, `native` | `make test-master` | 341 pass, 1 skips |
-| `master`, reads on the event loop | the same, with `BOLT_ASYNC_ORM_ON_LOOP = True` | the same; the `plan` tier reads on the event loop | `make test-master-loop` | 342 pass |
+| `released` | 0.13.0 from PyPI | `orm`, `plan` | `make test-released` | 322 pass, 26 skip |
+| `master` | built from the pinned commit `f42ed9e` (2026-11-29) | `orm`, `plan`, `native` | `make test-master` | 347 pass, 1 skips |
+| `master`, reads on the event loop | the same, with `BOLT_ASYNC_ORM_ON_LOOP = True` | the same; the `plan` tier reads on the event loop | `make test-master-loop` | 348 pass |
 
 `make test` runs all three. The counts are from 2026-12-09.
+
+CI runs the `master` tests twice more, through PgBouncer in transaction mode
+(`scripts/pgbouncer`, PgBouncer 1.25 on the runner): once through a PgBouncer
+that keeps prepared statements (`max_prepared_statements = 200`), and once
+through one that keeps none, with `DISABLE_SERVER_SIDE_CURSORS` on the
+database, as Django's documentation asks for transaction pooling. The test
+database is kept at the end of those runs (`QUICKSET_TEST_KEEPDB`): PgBouncer
+keeps server connections to it, so it cannot be dropped. On 2026-12-09: 347
+pass and 1 skip, then 346 pass and 2 skip.
 
 The versions are arguments at the top of `docker/Dockerfile`. `native/Cargo.toml`
 takes `bolt-native-abi` from the same commit: change both together.

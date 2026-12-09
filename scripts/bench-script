@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Run one of the benchmark's scripts in the dev container, with the CPUs pinned
+# as scripts/bench pins them.
+#
+#   scripts/bench-script released bench/stages.py [arguments]
+#
+# With 11 CPUs or more in Docker, the database gets its own CPUs
+# (compose.bench.yaml), and each script pins its server and its load as
+# bench/run.py does. With fewer, nothing is pinned.
+set -euo pipefail
+
+environment="${1:?usage: scripts/bench-script <released|master> <script> [arguments]}"
+script="${2:?usage: scripts/bench-script <released|master> <script> [arguments]}"
+shift 2
+
+cpus="$(docker info --format '{{.NCPU}}')"
+if [ "${cpus}" -ge 11 ]; then
+    exec docker compose -f compose.yaml -f compose.bench.yaml run --rm dev \
+        scripts/in-container "${environment}" python "${script}" "$@"
+fi
+
+echo "Docker has ${cpus} CPUs, and pinning needs 11. Running without pinning: the figures are less steady." >&2
+exec docker compose run --rm dev \
+    scripts/in-container "${environment}" python "${script}" --server-cpus "" --load-cpus "" "$@"
