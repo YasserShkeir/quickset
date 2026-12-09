@@ -90,6 +90,38 @@ URLS = [
     "/by-title?title=100%",
     "/by-title?title=" + "x" * 9000,
     "/by-title?title=plain&ignored=" + "x" * 9000,
+    # A negated condition on a nullable column, at the ends of the column's range.
+    "/not-ranked-from",
+    *[
+        f"/not-ranked-from?rank={rank}"
+        for rank in [-40000, -32769, -32768, -1, 0, 5, 49, 32767, 32768, 40000, 10**25, "abc"]
+    ],
+    # Two values in one IN list: different, equal, and one that no bigint can hold.
+    "/in-two?first=1&second=2",
+    "/in-two?first=5&second=5",
+    "/in-two?first=-1&second=0",
+    f"/in-two?first=3&second={10**25}",
+    "/in-two?first=3",
+    # Request values inside CASE and COALESCE.
+    "/banded?score=10",
+    "/banded?score=10&fallback=7",
+    "/banded?score=99&fallback=-1",
+    "/banded?score=-3000000000",
+    "/banded?score=3000000000&fallback=40000",
+    "/banded?score=0&fallback=3000000000",
+    "/labelled?title=plain",
+    "/labelled?title=plain&other=x",
+    "/labelled?title=&other=",
+    "/labelled?title=" + quote("percent % and underscore _ signs") + "&other=" + quote('it\'s \\ "quoted"'),
+    "/labelled",
+    # Full-text search with a plain query.
+    "/title-search?term=plain",
+    "/title-search?term=percent",
+    "/title-search?term=" + quote("quotes and backslash"),
+    "/title-search?term=" + quote("a:* | b & !c 'd' \\"),
+    "/title-search?term=" + quote("日本語"),
+    "/title-search?term=",
+    "/title-search",
     # iexact: on PostgreSQL the value is bound as it is, with its LIKE characters.
     "/by-title-any-case",
     "/by-title-any-case?title=",

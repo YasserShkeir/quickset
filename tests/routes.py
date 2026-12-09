@@ -15,7 +15,9 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import msgspec
-from django.db.models import Count, F, Q
+from django.contrib.postgres.search import SearchQuery, SearchVector
+from django.db.models import Case, Count, F, IntegerField, Q, Value, When
+from django.db.models.functions import Coalesce
 
 from quickset import Quickset, Tier
 from tests.project.models import Article, Note
@@ -78,6 +80,21 @@ class ArticleCounted(msgspec.Struct):
     author_count: int | None
 
 
+class ArticleBand(msgspec.Struct):
+    """Annotations that hold a request value inside CASE and COALESCE."""
+
+    id: int
+    band: int | None
+    effective_rank: int | None
+
+
+class ArticleLabel(msgspec.Struct):
+    """An annotation that is text, from a CASE with request values."""
+
+    id: int
+    label: str | None
+
+
 class NoteOut(msgspec.Struct):
     id: int
     text: str
@@ -106,6 +123,38 @@ async def by_title(title: str, published: bool = True) -> list[ArticleOut]:
 async def by_title_any_case(title: str) -> list[ArticleOut]:
     """On PostgreSQL, `iexact` compares with UPPER() and Django binds the value as it is."""
     return Article.objects.filter(title__iexact=title).order_by("id")
+
+
+async def not_ranked_from(rank: int) -> list[ArticleOut]:
+    """A negated condition on a nullable column. Django adds an IS NOT NULL of its own to it."""
+    return Article.objects.exclude(rank__gte=rank).order_by("id")
+
+
+async def in_two(first: int, second: int) -> list[ArticleBrief]:
+    """Two values in one IN list. Django writes one placeholder when they are equal."""
+    return Article.objects.filter(id__in=[first, second]).order_by("id")
+
+
+async def banded(score: int, fallback: int = 0) -> list[ArticleBand]:
+    """Request values inside CASE and COALESCE, where PostgreSQL has to infer their types."""
+    return Article.objects.annotate(
+        band=Case(When(score__gte=score, then=Value(1)), default=Value(0)),
+        effective_rank=Coalesce("rank", Value(fallback), output_field=IntegerField()),
+    ).order_by("id")
+
+
+async def labelled(title: str, other: str = "other") -> list[ArticleLabel]:
+    """Text values inside CASE: one in the condition, one as a result."""
+    return Article.objects.annotate(
+        label=Case(When(title=title, then=Value("match")), default=Value(other))
+    ).order_by("id")
+
+
+async def title_search(term: str) -> list[ArticleBrief]:
+    """PostgreSQL full-text search with a plain query. Django binds the term as it is."""
+    return (
+        Article.objects.annotate(search=SearchVector("title")).filter(search=SearchQuery(term)).order_by("id")
+    )
 
 
 async def by_rank(low: int, high: int = 100) -> list[ArticleOut]:
@@ -197,6 +246,9 @@ ROUTES: tuple[RouteCase, ...] = (
     RouteCase("/by-slug/{slug}", get_by_slug, Tier.NATIVE),
     RouteCase("/by-title", by_title, Tier.NATIVE),
     RouteCase("/by-title-any-case", by_title_any_case, Tier.NATIVE),
+    RouteCase("/not-ranked-from", not_ranked_from, Tier.NATIVE),
+    RouteCase("/labelled", labelled, Tier.NATIVE),
+    RouteCase("/title-search", title_search, Tier.NATIVE),
     RouteCase("/by-rank", by_rank, Tier.NATIVE),
     RouteCase("/fewer-views", fewer_views, Tier.NATIVE),
     RouteCase("/brief", brief, Tier.NATIVE),
@@ -205,6 +257,10 @@ ROUTES: tuple[RouteCase, ...] = (
     RouteCase("/flags", flags, Tier.NATIVE),
     RouteCase("/counted", counted, Tier.NATIVE),
     RouteCase("/money", money, Tier.PLAN, "column-type"),
+    # PostgreSQL reads each value of the IN list as a bigint, and Django sends any int.
+    RouteCase("/in-two", in_two, Tier.PLAN, "bind-range"),
+    # Inside COALESCE, PostgreSQL gives the value the type of the column beside it: a smallint.
+    RouteCase("/banded", banded, Tier.PLAN, "bind-range"),
     RouteCase("/extra", extra, Tier.PLAN, "column-conversion"),
     RouteCase("/search", search, Tier.ORM, "derived-value"),
     # Django refuses a negative slice, so a sample run raises.
