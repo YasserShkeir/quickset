@@ -222,6 +222,14 @@ that machine. They are not a forecast for another one. The full tables, the
 conditions and how to read them are in
 [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
+Readers asked three more questions, and
+[docs/BENCHMARKS.md](docs/BENCHMARKS.md) has the answers. Where the time goes:
+building and compiling the QuerySet, with Django's evaluation around it, is
+about 180 µs of CPU for one 10-row read, which the plan tier does not spend.
+The saving held in every one of five fresh server processes. And at a steady
+1,000 requests a second, far below the limit, the latency is the same: the
+saving shows as spare CPU, and near the limit of one process.
+
 Run it yourself: `make build`, then `make bench` for the first table,
 `make bench-released` for the second and `make bench-django` for the third. With fewer than 11 CPUs in Docker, the
 benchmark runs without pinning the CPUs, and says so.
@@ -261,12 +269,25 @@ Some common cases:
 | `auth=` or guards | `plan` | Django-Bolt runs no authentication for a native route. |
 | a `DecimalField` or `JSONField` column | `plan`, for now | The native executor does not write them yet. |
 
-**Behind PgBouncer.** The `plan` tier uses Django's own connection, so it works
-where Django works. The `native` tier opens its own connections and keeps
-prepared statements on them. Behind PgBouncer in transaction or statement mode,
-that needs a PgBouncer that tracks prepared statements (`max_prepared_statements`,
-version 1.21 or later). This is not tested. Until it is, keep the routes on the
-`plan` tier there: `Quickset(api, tier="plan")`.
+**Behind PgBouncer.** CI runs every tier through PgBouncer 1.25 in transaction
+mode, once with `max_prepared_statements` set and once without it. The `plan`
+tier uses Django's own connection, so it works where Django works. The
+`native` tier opens its own connections:
+
+- By default it prepares each statement once on each connection and keeps it.
+  A PgBouncer that keeps prepared statements (`max_prepared_statements` above
+  0, PgBouncer 1.21 or later) handles that.
+- Behind a pooler that keeps none, set `DISABLE_SERVER_SIDE_CURSORS = True` on
+  the database, as Django's documentation asks for transaction pooling anyway.
+  The executor then sends each query as an unnamed statement, in one message.
+  `QUICKSET = {"NATIVE_PREPARED_STATEMENTS": False}` does the same on its own.
+
+**After a migration.** When a migration changes a column under a running
+server, the native tier prepares its statement again. An integer column of
+another width is the same integer in the JSON, and a parameter is sent in the
+column's new type when its value fits, as an old Django process would bind
+it. A change to a type that the route cannot return, such as integer to text,
+answers 500, and so does Django-Bolt.
 
 ## Run the tests and the benchmark
 

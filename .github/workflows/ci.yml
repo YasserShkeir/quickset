@@ -151,3 +151,29 @@ jobs:
         run: pytest
         env:
           QUICKSET_TEST_ON_LOOP: "1"
+      # A pooler in transaction mode gives each transaction any server
+      # connection. The tests run through PgBouncer twice: one that keeps
+      # prepared statements, and one that keeps none, with
+      # DISABLE_SERVER_SIDE_CURSORS as Django's documentation asks for it.
+      - name: Install PgBouncer
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q pgbouncer
+          sudo systemctl stop pgbouncer || true
+      - name: Every tier, through PgBouncer that keeps prepared statements
+        run: |
+          scripts/pgbouncer 6440 200
+          pytest
+        env:
+          QUICKSET_DB_PORT: "6440"
+          QUICKSET_DB_NAME: through_pgbouncer
+          QUICKSET_TEST_KEEPDB: "1"
+      - name: Every tier, through PgBouncer that keeps no prepared statements
+        run: |
+          scripts/pgbouncer 6441 0
+          pytest
+        env:
+          QUICKSET_DB_PORT: "6441"
+          QUICKSET_DB_NAME: through_pgbouncer_plain
+          QUICKSET_TEST_KEEPDB: "1"
+          QUICKSET_TEST_POOLER: "1"

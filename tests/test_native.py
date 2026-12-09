@@ -5,10 +5,14 @@ from __future__ import annotations
 
 import datetime
 import json
+import os
+from collections.abc import Iterator
+from types import SimpleNamespace
 from typing import Any
 
 import msgspec
 import pytest
+from django.db import connection, models
 from django.db.backends.signals import connection_created
 from django.test import override_settings
 from django_bolt import BoltAPI
@@ -16,6 +20,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from quickset import Quickset, Tier, native
+from tests.conftest import open_client
 from tests.project.models import Article
 
 pytestmark = pytest.mark.native
@@ -214,3 +219,104 @@ def test_a_date_that_python_does_not_have_is_refused() -> None:
     assert executor.encode_date(first_day - 1) is None and executor.encode_date(last_day + 1) is None
     # PostgreSQL stores `infinity` as the largest value.
     assert executor.encode_timestamptz(2**63 - 1) is None and executor.encode_date(2**31 - 1) is None
+
+
+# -- prepared statements -------------------------------------------------------
+
+
+class Shape(models.Model):
+    """A table that a test creates and changes, as a migration would."""
+
+    n = models.IntegerField()
+
+    class Meta:
+        app_label = "project"
+        managed = False
+        db_table = "quickset_shape"
+
+
+class ShapeOut(msgspec.Struct):
+    id: int
+    n: int
+
+
+def all_shapes():
+    return Shape.objects.order_by("id")
+
+
+def shapes_from(low: int = 0):
+    return Shape.objects.filter(n__gte=low).order_by("id")
+
+
+def run_sql(sql: str) -> None:
+    with connection.cursor() as cursor:
+        cursor.execute(sql)
+
+
+@pytest.fixture
+def shape_table() -> Iterator[None]:
+    run_sql("DROP TABLE IF EXISTS quickset_shape")
+    run_sql("CREATE TABLE quickset_shape (id integer PRIMARY KEY, n integer NOT NULL)")
+    run_sql("INSERT INTO quickset_shape VALUES (1, 10), (2, 20)")
+    yield
+    run_sql("DROP TABLE quickset_shape")
+
+
+@pytest.mark.parametrize("prepared", [True, False], ids=["prepared", "unnamed"])
+def test_a_migration_that_changes_a_column_type_is_followed(shape_table: None, prepared: bool) -> None:
+    if prepared and os.environ.get("QUICKSET_TEST_POOLER") == "1":
+        pytest.skip("this pooler keeps no prepared statements, so the executor must not use them")
+    # Every route of this test shares one connection, so the statements that
+    # the first requests prepare are the ones that the migration makes stale.
+    executor = native.load()
+    executor.shutdown()
+    with override_settings(QUICKSET={"NATIVE_POOL_SIZE": 1, "NATIVE_PREPARED_STATEMENTS": prepared}):
+        served = Quickset(BoltAPI(), tier="native")
+        served.get("/shapes", response_model=list[ShapeOut])(all_shapes)
+        served.get("/shapes-from", response_model=list[ShapeOut])(shapes_from)
+        assert [route.tier for route in served.routes] == [Tier.NATIVE, Tier.NATIVE]
+        handlers = {
+            route.path: native.build_handler(route.name, route.params, route.shape, route.plan)
+            for route in served.routes
+        }
+    reference = Quickset(BoltAPI(), tier="orm")
+    reference.get("/shapes", response_model=list[ShapeOut])(all_shapes)
+    reference.get("/shapes-from", response_model=list[ShapeOut])(shapes_from)
+    requests = [("/shapes", ""), ("/shapes-from", "low=15")]
+
+    def both(path: str, query: str) -> tuple[tuple[int, bytes], tuple[int, bytes]]:
+        status, _, body = executor.call(handlers[path], path, query=query)
+        answer = client.get(f"{path}?{query}" if query else path)
+        return (status, body), (answer.status_code, answer.content)
+
+    try:
+        with open_client(reference.api) as client:
+            for path, query in requests:
+                native_answer, django_answer = both(path, query)
+                assert native_answer == django_answer and native_answer[0] == 200
+
+            # Wider: the same integers. A prepared statement is prepared again,
+            # and the parameter is sent as a bigint.
+            run_sql("ALTER TABLE quickset_shape ALTER COLUMN n TYPE bigint")
+            for path, query in requests:
+                native_answer, django_answer = both(path, query)
+                assert native_answer == django_answer and native_answer[0] == 200
+
+            # Text: not an int. Django-Bolt fails the response type, and so does the executor.
+            run_sql("ALTER TABLE quickset_shape ALTER COLUMN n TYPE text USING n::text")
+            native_answer, django_answer = both("/shapes", "")
+            assert native_answer[0] == 500 and django_answer[0] == 500
+    finally:
+        executor.shutdown()
+
+
+@pytest.mark.parametrize(
+    ("setting", "disable_server_side_cursors", "expected"),
+    [(None, False, True), (None, True, False), (True, True, True), (False, False, False)],
+)
+def test_prepared_statements_follow_the_pooler_setting_of_django(
+    setting: bool | None, disable_server_side_cursors: bool, expected: bool
+) -> None:
+    database = SimpleNamespace(settings_dict={"DISABLE_SERVER_SIDE_CURSORS": disable_server_side_cursors})
+    with override_settings(QUICKSET={"NATIVE_PREPARED_STATEMENTS": setting}):
+        assert native._prepared_statements(database) is expected

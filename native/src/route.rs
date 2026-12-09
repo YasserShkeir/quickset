@@ -3,13 +3,15 @@
 
 use std::error::Error;
 use std::fmt;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use bolt_native_abi::{RequestRef, Responder};
 use bytes::BytesMut;
-use deadpool_postgres::Pool;
+use deadpool_postgres::{Client, Pool};
 use futures_util::{TryStreamExt, pin_mut};
-use tokio_postgres::Row;
+use tokio_postgres::error::SqlState;
 use tokio_postgres::types::{FromSql, IsNull, ToSql, Type, to_sql_checked};
+use tokio_postgres::{Row, RowStream};
 
 use crate::db;
 use crate::json::{self, OutOfRange};
@@ -112,6 +114,29 @@ enum Bound {
     Text(String),
 }
 
+impl Bound {
+    /// The same value in another type that PostgreSQL now expects, if it fits.
+    ///
+    /// After a migration widens a column, an old Django process binds the same
+    /// value, and PostgreSQL reads it as the new type. This does the same.
+    fn refit(&self, oid: u32) -> Option<Bound> {
+        let value = match self {
+            Bound::Int2(value) => i64::from(*value),
+            Bound::Int4(value) => i64::from(*value),
+            Bound::Int8(value) => *value,
+            Bound::Text(text) => {
+                return matches!(oid, TEXT | VARCHAR).then(|| Bound::Text(text.clone()));
+            }
+        };
+        match oid {
+            INT2 => i16::try_from(value).ok().map(Bound::Int2),
+            INT4 => i32::try_from(value).ok().map(Bound::Int4),
+            INT8 => Some(Bound::Int8(value)),
+            _ => None,
+        }
+    }
+}
+
 impl ToSql for Bound {
     fn to_sql(
         &self,
@@ -185,6 +210,10 @@ struct Bind {
 struct Case {
     sql: String,
     binds: Vec<Bind>,
+    /// Set when preparing the statement again still gives a stale one: a
+    /// pooler such as PgBouncer can keep one server-side statement for a query
+    /// text, for every client. The statement is then sent unnamed.
+    unnamed: AtomicBool,
 }
 
 impl Case {
@@ -220,9 +249,11 @@ struct Column {
 impl ColumnKind {
     fn reads(self, oid: u32) -> bool {
         match self {
-            ColumnKind::Int2 => oid == INT2,
-            ColumnKind::Int4 => oid == INT4,
-            ColumnKind::Int8 => oid == INT8,
+            // A migration can change the width of an integer column. Its values
+            // are the same integers in the JSON, as Django-Bolt writes them.
+            ColumnKind::Int2 | ColumnKind::Int4 | ColumnKind::Int8 => {
+                matches!(oid, INT2 | INT4 | INT8)
+            }
             ColumnKind::Text => oid == TEXT || oid == VARCHAR,
             ColumnKind::Bool => oid == BOOL,
             ColumnKind::Date => oid == DATE,
@@ -235,18 +266,10 @@ impl ColumnKind {
 fn write_value(out: &mut Vec<u8>, kind: ColumnKind, raw: &[u8]) -> Result<(), Failure> {
     let wrong_size = || Failure::Mismatch(format!("a {kind:?} value has {} bytes", raw.len()));
     match kind {
-        ColumnKind::Int2 => json::write_int(
-            out,
-            i16::from_be_bytes(raw.try_into().map_err(|_| wrong_size())?).into(),
-        ),
-        ColumnKind::Int4 => json::write_int(
-            out,
-            i32::from_be_bytes(raw.try_into().map_err(|_| wrong_size())?).into(),
-        ),
-        ColumnKind::Int8 => json::write_int(
-            out,
-            i64::from_be_bytes(raw.try_into().map_err(|_| wrong_size())?),
-        ),
+        // The width comes from the value, because a migration can change it.
+        ColumnKind::Int2 | ColumnKind::Int4 | ColumnKind::Int8 => {
+            json::write_int(out, read_int(raw).ok_or_else(wrong_size)?);
+        }
         ColumnKind::Text => json::write_string(out, raw),
         ColumnKind::Bool => json::write_bool(out, raw != [0]),
         ColumnKind::Date => json::write_date(
@@ -264,6 +287,27 @@ fn write_value(out: &mut Vec<u8>, kind: ColumnKind, raw: &[u8]) -> Result<(), Fa
     Ok(())
 }
 
+/// An integer of any width, from the bytes that PostgreSQL sent.
+fn read_int(raw: &[u8]) -> Option<i64> {
+    match raw.len() {
+        2 => Some(i16::from_be_bytes(raw.try_into().ok()?).into()),
+        4 => Some(i32::from_be_bytes(raw.try_into().ok()?).into()),
+        8 => Some(i64::from_be_bytes(raw.try_into().ok()?)),
+        _ => None,
+    }
+}
+
+/// Whether an error means that a prepared statement is out of date or gone.
+///
+/// PostgreSQL answers "cached plan must not change result type" (0A000) when
+/// a migration changed a column under a prepared statement. A pooler that
+/// moved the connection answers that the statement does not exist (26000).
+fn stale(error: &tokio_postgres::Error) -> bool {
+    error.code().is_some_and(|code| {
+        *code == SqlState::FEATURE_NOT_SUPPORTED || *code == SqlState::INVALID_SQL_STATEMENT_NAME
+    })
+}
+
 /// One route, built once from its specification and kept for the life of the process.
 pub struct Route {
     name: String,
@@ -271,6 +315,7 @@ pub struct Route {
     database: DatabaseSpec,
     pool_size: usize,
     worker_threads: usize,
+    prepared_statements: bool,
     limits: Limits,
     params: Vec<ParamSpec>,
     defaults: Vec<Option<Value>>,
@@ -338,6 +383,7 @@ impl Route {
                 Ok(Some(Case {
                     sql: case.sql,
                     binds,
+                    unnamed: AtomicBool::new(false),
                 }))
             })
             .collect::<Result<Vec<_>, String>>()?;
@@ -360,6 +406,7 @@ impl Route {
             database: spec.database,
             pool_size: spec.pool_size,
             worker_threads: spec.worker_threads,
+            prepared_statements: spec.prepared_statements,
             limits: Limits {
                 max_param_length: spec.max_param_length,
                 max_int_digits: spec.max_int_digits,
@@ -437,30 +484,110 @@ impl Route {
             .get()
             .await
             .map_err(|error| Failure::Pool(error.to_string()))?;
-        let statement = client.prepare_cached(&case.sql).await?;
-        if statement
-            .params()
-            .iter()
-            .map(Type::oid)
-            .ne(case.binds.iter().map(|bind| bind.oid))
-        {
-            return Err(Failure::Mismatch(
-                "PostgreSQL now expects other parameter types".to_owned(),
-            ));
+        if !self.prepared_statements || case.unnamed.load(Ordering::Relaxed) {
+            return self.run_unnamed(&client, case, &bound).await;
         }
+        match self.run_prepared(&client, case, &bound).await {
+            // Prepare the statement again, once, and check it again.
+            Err(Failure::Database(error)) if stale(&error) => {
+                client.statement_cache.remove(&case.sql, &[]);
+                match self.run_prepared(&client, case, &bound).await {
+                    Err(Failure::Database(error)) if stale(&error) => {
+                        client.statement_cache.remove(&case.sql, &[]);
+                        case.unnamed.store(true, Ordering::Relaxed);
+                        eprintln!(
+                            "[quickset] WARNING: {}: the database keeps an out-of-date prepared \
+                             statement; this statement is sent unnamed until a restart",
+                            self.name
+                        );
+                        self.run_unnamed(&client, case, &bound).await
+                    }
+                    reply => reply,
+                }
+            }
+            reply => reply,
+        }
+    }
+
+    /// Run a statement that is prepared once on this connection and kept.
+    async fn run_prepared(
+        &self,
+        client: &Client,
+        case: &Case,
+        bound: &[Bound],
+    ) -> Result<Reply, Failure> {
+        let statement = client.prepare_cached(&case.sql).await?;
         self.check_columns(
             statement
                 .columns()
                 .iter()
                 .map(|column| column.type_().oid()),
         )?;
+        let expected = statement.params();
+        if expected.len() != bound.len() {
+            return Err(Failure::Mismatch(
+                "PostgreSQL now expects another number of parameters".to_owned(),
+            ));
+        }
+        if expected
+            .iter()
+            .map(Type::oid)
+            .eq(case.binds.iter().map(|bind| bind.oid))
+        {
+            let rows = client.query_raw(&statement, bound).await?;
+            return self.write_rows(rows, false).await;
+        }
+        // A migration changed the type of a column that a parameter meets.
+        let refitted = bound
+            .iter()
+            .zip(expected)
+            .map(|(value, type_)| value.refit(type_.oid()))
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(|| {
+                Failure::Mismatch(
+                    "a parameter does not fit the type that PostgreSQL now expects".to_owned(),
+                )
+            })?;
+        let rows = client.query_raw(&statement, &refitted).await?;
+        self.write_rows(rows, false).await
+    }
 
-        let rows = client.query_raw(&statement, bound).await?;
+    /// Send the query as an unnamed statement, with the type of each parameter.
+    /// Parse, bind and execute go in one message, so a pooler in transaction
+    /// mode runs them on one server connection.
+    async fn run_unnamed(
+        &self,
+        client: &Client,
+        case: &Case,
+        bound: &[Bound],
+    ) -> Result<Reply, Failure> {
+        let params = case
+            .binds
+            .iter()
+            .zip(bound)
+            .map(|(bind, value)| {
+                Type::from_oid(bind.oid)
+                    .map(|type_| (value, type_))
+                    .ok_or_else(|| {
+                        Failure::Mismatch(format!("unknown parameter type {}", bind.oid))
+                    })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let rows = client.query_typed_raw(&case.sql, params).await?;
+        self.write_rows(rows, true).await
+    }
+
+    /// Write the rows as JSON. `check` checks the column types of the first
+    /// row, where they were not checked before the query.
+    async fn write_rows(&self, rows: RowStream, check: bool) -> Result<Reply, Failure> {
         pin_mut!(rows);
         let mut body = Vec::with_capacity(512);
         if !self.many {
             return match rows.try_next().await? {
                 Some(row) => {
+                    if check {
+                        self.check_row(&row)?;
+                    }
                     self.write_row(&mut body, &row)?;
                     Ok(Reply::ok(body))
                 }
@@ -470,7 +597,11 @@ impl Route {
         body.push(b'[');
         let mut first = true;
         while let Some(row) = rows.try_next().await? {
-            if !first {
+            if first {
+                if check {
+                    self.check_row(&row)?;
+                }
+            } else {
                 body.push(b',');
             }
             first = false;
@@ -478,6 +609,10 @@ impl Route {
         }
         body.push(b']');
         Ok(Reply::ok(body))
+    }
+
+    fn check_row(&self, row: &Row) -> Result<(), Failure> {
+        self.check_columns(row.columns().iter().map(|column| column.type_().oid()))
     }
 
     /// Refuse to read columns whose types changed since the route was declared.

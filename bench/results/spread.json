@@ -1,0 +1,536 @@
+{
+  "conditions": {
+    "date": "2026-12-09 16:44 UTC",
+    "machine": "aarch64, 11 CPUs visible, Linux 6.12.54-linuxkit",
+    "python": "3.13.18",
+    "django": "6.1.4",
+    "django-bolt": "0.13.0 (the release on PyPI)",
+    "msgspec": "0.23.0",
+    "psycopg": "3.3.9",
+    "server": "1 process for each variant, on CPUs 0-3; Django-Bolt with runbolt",
+    "database": "PostgreSQL 17 in a second container, on its own CPUs (compose.bench.yaml), 2000 articles",
+    "load": "wrk in the server's container, on CPUs 4-5, 2 threads, 64 connections; in each of 5 fresh processes for each variant, a 2 s warm-up and 5 runs of 8 s",
+    "access log": "off for every variant"
+  },
+  "summary": {
+    "bolt": {
+      "cpu_us_per_request": {
+        "process_medians": {
+          "lowest": 396.58119658119654,
+          "median": 403.8595878449178,
+          "highest": 451.9386304592911
+        },
+        "every_run": {
+          "lowest": 389.51751987548903,
+          "median": 403.8595878449178,
+          "highest": 496.38111699254625
+        }
+      },
+      "requests_per_second": {
+        "process_medians": {
+          "lowest": 2529.24,
+          "median": 2833.72,
+          "highest": 2894.43
+        },
+        "every_run": {
+          "lowest": 2305.73,
+          "median": 2833.72,
+          "highest": 2943.22
+        }
+      }
+    },
+    "plan": {
+      "cpu_us_per_request": {
+        "process_medians": {
+          "lowest": 235.73841246012378,
+          "median": 239.57913694637313,
+          "highest": 255.5541609137693
+        },
+        "every_run": {
+          "lowest": 234.8437098769755,
+          "median": 239.61471851201634,
+          "highest": 372.3887375113533
+        }
+      },
+      "requests_per_second": {
+        "process_medians": {
+          "lowest": 4940.21,
+          "median": 5211.89,
+          "highest": 5259.04
+        },
+        "every_run": {
+          "lowest": 3403.65,
+          "median": 5209.4,
+          "highest": 5288.78
+        }
+      }
+    },
+    "saving_us_per_request": {
+      "lowest": 160.84278412107275,
+      "median": 164.2804508985447,
+      "highest": 208.33120853704244
+    }
+  },
+  "processes": [
+    {
+      "process": 0,
+      "variant": "bolt",
+      "samples": [
+        {
+          "requests_per_second": 2848.68,
+          "cpu_us_per_request": 401.90972222222223,
+          "p50_ms": 21.91,
+          "p99_ms": 39.2,
+          "bad_responses": 0,
+          "socket_errors": 0
+        },
+        {
+          "requests_per_second": 2943.22,
+          "cpu_us_per_request": 389.51751987548903,
+          "p50_ms": 21.4,
+          "p99_ms": 33.65,
+          "bad_responses": 0,
+          "socket_errors": 0
+        },
+        {
+          "requests_per_second": 2922.56,
+          "cpu_us_per_request": 393.18701804931777,
+          "p50_ms": 21.5,
+          "p99_ms": 32.86,
+          "bad_responses": 0,
+          "socket_errors": 0
+        },
+        {
+          "requests_per_second": 2816.05,
+          "cpu_us_per_request": 407.63378919132856,
+          "p50_ms": 22.02,
+          "p99_ms": 40.96,
+          "bad_responses": 0,
+          "socket_errors": 0
+        },
+        {
+          "requests_per_second": 2876.74,
+          "cpu_us_per_request": 397.5587742295956,
+          "p50_ms": 21.6,
+          "p99_ms": 38.01,
+          "bad_responses": 0,
+          "socket_errors": 0
+        }
+      ]
+    },
+    {
+      "process": 0,
+      "variant": "plan",
+      "samples": [
+        {
+          "requests_per_second": 5274.86,
+          "cpu_us_per_request": 234.9417325782749,
+          "p50_ms": 11.43,
+          "p99_ms": 21.2,
+          "bad_responses": 0,
+          "socket_errors": 0
+        },
+        {
+          "requests_per_second": 5194.7,
+          "cpu_us_per_request": 239.69752455235061,
+          "p50_ms": 11.49,
+          "p99_ms": 22.47,
+          "bad_responses": 0,
+          "socket_errors": 0
+        },
+        {
+          "requests_per_second": 5243.13,
+          "cpu_us_per_request": 235.8257431335169,
+          "p50_ms": 11.46,
+          "p99_ms": 21.84,
+          "bad_responses": 0,
+          "socket_errors": 0
+        },
+        {
+          "requests_per_second": 5259.04,
+          "cpu_us_per_request": 236.25197072734545,
+          "p50_ms": 11.5,
+          "p99_ms": 22.05,
+          "bad_responses": 0,
+          "socket_errors": 0
+        },
+        {
+          "requests_per_second": 5278.75,
+          "cpu_us_per_request": 234.98572297898232,
+          "p50_ms": 11.44,
+          "p99_ms": 22.02,
+          "bad_responses": 0,
+          "socket_errors": 0
+        }
+      ]
+    },
+    {
+      "process": 1,
+      "variant": "plan",
+      "samples": [
+        {
+          "requests_per_second": 5288.78,
+          "cpu_us_per_request": 234.8437098769755,
+          "p50_ms": 11.38,
+          "p99_ms": 21.78,
+          "bad_responses": 0,
+          "socket_errors": 0
+        },
+        {
+          "requests_per_second": 5252.26,
+          "cpu_us_per_request": 236.4984115778327,
+          "p50_ms": 11.5,
+          "p99_ms": 22.16,
+          "bad_responses": 0,
+          "socket_errors": 0
+        },
+        {
+          "requests_per_second": 5257.72,
+          "cpu_us_per_request": 235.67283065861506,
+          "p50_ms": 11.44,
+          "p99_ms": 22.11,
+          "bad_responses": 0,
+          "socket_errors": 0
+        },
+        {
+          "requests_per_second": 5221.86,
+          "cpu_us_per_request": 237.8698224852072,
+          "p50_ms": 11.47,
+          "p99_ms": 22.75,
+          "bad_responses": 0,
+          "socket_errors": 0
+        },
+        {
+          "requests_per_second": 5264.02,
+          "cpu_us_per_request": 235.73841246012378,
+          "p50_ms": 11.41,
+          "p99_ms": 22.11,
+          "bad_responses": 0,
+          "socket_errors": 0
+        }
+      ]
+    },
+    {
+      "process": 1,
+      "variant": "bolt",
+      "samples": [
+        {
+          "requests_per_second": 2894.43,
+          "cpu_us_per_request": 396.7133136474515,
+          "p50_ms": 21.73,
+          "p99_ms": 35.51,
+          "bad_responses": 0,
+          "socket_errors": 0
+        },
+        {
+          "requests_per_second": 2893.75,
+          "cpu_us_per_request": 396.58119658119654,
+          "p50_ms": 21.7,
+          "p99_ms": 35.78,
+          "bad_responses": 0,
+          "socket_errors": 0
+        },
+        {
+          "requests_per_second": 2918.88,
+          "cpu_us_per_request": 394.55782312925174,
+          "p50_ms": 21.61,
+          "p99_ms": 33.96,
+          "bad_responses": 0,
+          "socket_errors": 0
+        },
+        {
+          "requests_per_second": 2845.62,
+          "cpu_us_per_request": 402.8363857832689,
+          "p50_ms": 22.1,
+          "p99_ms": 34.85,
+          "bad_responses": 0,
+          "socket_errors": 0
+        },
+        {
+          "requests_per_second": 2933.72,
+          "cpu_us_per_request": 391.70117468097675,
+          "p50_ms": 21.57,
+          "p99_ms": 32.93,
+          "bad_responses": 0,
+          "socket_errors": 0
+        }
+      ]
+    },
+    {
+      "process": 2,
+      "variant": "bolt",
+      "samples": [
+        {
+          "requests_per_second": 2889.5,
+          "cpu_us_per_request": 396.6418230103658,
+          "p50_ms": 21.63,
+          "p99_ms": 37.18,
+          "bad_responses": 0,
+          "socket_errors": 0
+        },
+        {
+          "requests_per_second": 2657.68,
+          "cpu_us_per_request": 433.40773809523813,
+          "p50_ms": 22.28,
+          "p99_ms": 92.3,
+          "bad_responses": 0,
+          "socket_errors": 0
+        },
+        {
+          "requests_per_second": 2584.04,
+          "cpu_us_per_request": 443.0834011196707,
+          "p50_ms": 23.27,
+          "p99_ms": 61.52,
+          "bad_responses": 0,
+          "socket_errors": 0
+        },
+        {
+          "requests_per_second": 2672.71,
+          "cpu_us_per_request": 426.1429431655009,
+          "p50_ms": 22.96,
+          "p99_ms": 52.59,
+          "bad_responses": 0,
+          "socket_errors": 0
+        },
+        {
+          "requests_per_second": 2592.81,
+          "cpu_us_per_request": 441.2186037627731,
+          "p50_ms": 23.68,
+          "p99_ms": 51.31,
+          "bad_responses": 0,
+          "socket_errors": 0
+        }
+      ]
+    },
+    {
+      "process": 2,
+      "variant": "plan",
+      "samples": [
+        {
+          "requests_per_second": 4940.21,
+          "cpu_us_per_request": 255.5541609137693,
+          "p50_ms": 11.69,
+          "p99_ms": 40.99,
+          "bad_responses": 0,
+          "socket_errors": 0
+        },
+        {
+          "requests_per_second": 4863.77,
+          "cpu_us_per_request": 258.98547030333924,
+          "p50_ms": 11.86,
+          "p99_ms": 30.04,
+          "bad_responses": 0,
+          "socket_errors": 0
+        },
+        {
+          "requests_per_second": 4241.23,
+          "cpu_us_per_request": 297.3209085614445,
+          "p50_ms": 12.46,
+          "p99_ms": 64.75,
+          "bad_responses": 0,
+          "socket_errors": 0
+        },
+        {
+          "requests_per_second": 4982.52,
+          "cpu_us_per_request": 251.63488077181285,
+          "p50_ms": 11.76,
+          "p99_ms": 38.12,
+          "bad_responses": 0,
+          "socket_errors": 0
+        },
+        {
+          "requests_per_second": 4947.22,
+          "cpu_us_per_request": 252.01233732039412,
+          "p50_ms": 11.75,
+          "p99_ms": 33.09,
+          "bad_responses": 0,
+          "socket_errors": 0
+        }
+      ]
+    },
+    {
+      "process": 3,
+      "variant": "plan",
+      "samples": [
+        {
+          "requests_per_second": 3403.65,
+          "cpu_us_per_request": 372.3887375113533,
+          "p50_ms": 14.45,
+          "p99_ms": 183.38,
+          "bad_responses": 0,
+          "socket_errors": 0
+        },
+        {
+          "requests_per_second": 4585.17,
+          "cpu_us_per_request": 276.04054345481995,
+          "p50_ms": 12.26,
+          "p99_ms": 109.96,
+          "bad_responses": 0,
+          "socket_errors": 0
+        },
+        {
+          "requests_per_second": 5151.06,
+          "cpu_us_per_request": 242.81871457392648,
+          "p50_ms": 11.49,
+          "p99_ms": 31.98,
+          "bad_responses": 0,
+          "socket_errors": 0
+        },
+        {
+          "requests_per_second": 5154.01,
+          "cpu_us_per_request": 242.02658206551783,
+          "p50_ms": 11.56,
+          "p99_ms": 25.01,
+          "bad_responses": 0,
+          "socket_errors": 0
+        },
+        {
+          "requests_per_second": 5117.05,
+          "cpu_us_per_request": 243.60742192224868,
+          "p50_ms": 11.48,
+          "p99_ms": 27.01,
+          "bad_responses": 0,
+          "socket_errors": 0
+        }
+      ]
+    },
+    {
+      "process": 3,
+      "variant": "bolt",
+      "samples": [
+        {
+          "requests_per_second": 2305.73,
+          "cpu_us_per_request": 496.38111699254625,
+          "p50_ms": 24.51,
+          "p99_ms": 173.1,
+          "bad_responses": 0,
+          "socket_errors": 0
+        },
+        {
+          "requests_per_second": 2460.22,
+          "cpu_us_per_request": 465.92279855247284,
+          "p50_ms": 23.59,
+          "p99_ms": 80.85,
+          "bad_responses": 0,
+          "socket_errors": 0
+        },
+        {
+          "requests_per_second": 2529.24,
+          "cpu_us_per_request": 451.9386304592911,
+          "p50_ms": 23.13,
+          "p99_ms": 152.05,
+          "bad_responses": 0,
+          "socket_errors": 0
+        },
+        {
+          "requests_per_second": 2749.07,
+          "cpu_us_per_request": 417.0423805229937,
+          "p50_ms": 22.78,
+          "p99_ms": 38.37,
+          "bad_responses": 0,
+          "socket_errors": 0
+        },
+        {
+          "requests_per_second": 2788.73,
+          "cpu_us_per_request": 411.762093012926,
+          "p50_ms": 22.58,
+          "p99_ms": 37.54,
+          "bad_responses": 0,
+          "socket_errors": 0
+        }
+      ]
+    },
+    {
+      "process": 4,
+      "variant": "bolt",
+      "samples": [
+        {
+          "requests_per_second": 2767.56,
+          "cpu_us_per_request": 412.8686327077748,
+          "p50_ms": 21.89,
+          "p99_ms": 55.1,
+          "bad_responses": 0,
+          "socket_errors": 0
+        },
+        {
+          "requests_per_second": 2833.72,
+          "cpu_us_per_request": 403.8595878449178,
+          "p50_ms": 21.99,
+          "p99_ms": 36.54,
+          "bad_responses": 0,
+          "socket_errors": 0
+        },
+        {
+          "requests_per_second": 2809.61,
+          "cpu_us_per_request": 408.10929925077136,
+          "p50_ms": 22.15,
+          "p99_ms": 40.12,
+          "bad_responses": 0,
+          "socket_errors": 0
+        },
+        {
+          "requests_per_second": 2913.88,
+          "cpu_us_per_request": 393.87494683113573,
+          "p50_ms": 21.54,
+          "p99_ms": 34.77,
+          "bad_responses": 0,
+          "socket_errors": 0
+        },
+        {
+          "requests_per_second": 2838.67,
+          "cpu_us_per_request": 403.1906546944469,
+          "p50_ms": 22.1,
+          "p99_ms": 35.92,
+          "bad_responses": 0,
+          "socket_errors": 0
+        }
+      ]
+    },
+    {
+      "process": 4,
+      "variant": "plan",
+      "samples": [
+        {
+          "requests_per_second": 5217.2,
+          "cpu_us_per_request": 239.57913694637313,
+          "p50_ms": 11.54,
+          "p99_ms": 22.21,
+          "bad_responses": 0,
+          "socket_errors": 0
+        },
+        {
+          "requests_per_second": 5211.89,
+          "cpu_us_per_request": 238.91999620385315,
+          "p50_ms": 11.55,
+          "p99_ms": 22.68,
+          "bad_responses": 0,
+          "socket_errors": 0
+        },
+        {
+          "requests_per_second": 5115.32,
+          "cpu_us_per_request": 243.37192159895585,
+          "p50_ms": 11.59,
+          "p99_ms": 26.86,
+          "bad_responses": 0,
+          "socket_errors": 0
+        },
+        {
+          "requests_per_second": 5209.4,
+          "cpu_us_per_request": 239.61471851201634,
+          "p50_ms": 11.56,
+          "p99_ms": 22.36,
+          "bad_responses": 0,
+          "socket_errors": 0
+        },
+        {
+          "requests_per_second": 5254.5,
+          "cpu_us_per_request": 236.84520306062393,
+          "p50_ms": 11.48,
+          "p99_ms": 21.63,
+          "bad_responses": 0,
+          "socket_errors": 0
+        }
+      ]
+    }
+  ]
+}

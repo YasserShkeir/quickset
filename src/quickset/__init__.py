@@ -4,7 +4,7 @@ from .api import Quickset, Route, all_routes
 from .errors import NotEligible, QuicksetError, Reason, RouteDefinitionError, TierRequirementError
 from .tiers import Tier
 
-__version__ = "0.1.1"
+__version__ = "0.1.2"
 
 __all__ = [
     "NotEligible",

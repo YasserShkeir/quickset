@@ -129,6 +129,7 @@ def build_handler(name: str, params: Sequence[ParamSpec], shape: Shape, plan: Pl
         "database": database,
         "pool_size": conf.get("NATIVE_POOL_SIZE"),
         "worker_threads": conf.get("NATIVE_WORKER_THREADS"),
+        "prepared_statements": _prepared_statements(connection),
         "max_param_length": _max_param_length(),
         "max_int_digits": _max_int_digits(),
         "params": [_param_spec(spec) for spec in params],
@@ -196,6 +197,21 @@ def _column_oids(column: Column, annotation: Any) -> frozenset[int]:
             f"the Struct field {column.name!r} is typed {annotation!r}, and its column needs {wanted}",
         )
     return oids
+
+
+def _prepared_statements(connection: BaseDatabaseWrapper) -> bool:
+    """Whether the executor keeps a prepared statement on each connection.
+
+    Behind a pooler in transaction mode, a named statement can be missing on
+    the next server connection, or another client's statement can have its
+    name. Django's documentation asks for DISABLE_SERVER_SIDE_CURSORS behind
+    such a pooler, so that setting turns prepared statements off too, unless
+    NATIVE_PREPARED_STATEMENTS says otherwise.
+    """
+    configured = conf.get("NATIVE_PREPARED_STATEMENTS")
+    if configured is not None:
+        return bool(configured)
+    return not connection.settings_dict.get("DISABLE_SERVER_SIDE_CURSORS", False)
 
 
 def _database_spec(connection: BaseDatabaseWrapper) -> dict[str, Any]:
@@ -411,27 +427,36 @@ def _split_placeholders(sql: str) -> list[str]:
 
 
 def _describe(pgconn: Any, text: str) -> tuple[list[int], list[int]]:
-    """Ask PostgreSQL for the parameter types and the column types of a statement."""
+    """Ask PostgreSQL for the parameter types and the column types of a statement.
+
+    The statement is the unnamed one, in a transaction that is rolled back. A
+    pooler in transaction mode keeps one server connection for a transaction,
+    so the description comes from the connection that prepared the statement.
+    And an unnamed statement needs no DEALLOCATE, which such a pooler would
+    send to another connection.
+    """
     from psycopg import pq
 
-    name = b"quickset_describe"
-    prepared = pgconn.prepare(name, text.encode(), None)
-    if prepared.status != pq.ExecStatus.COMMAND_OK:
-        message = prepared.error_message.decode(errors="replace").strip()
-        raise NotEligible(
-            "prepare-failed", f"PostgreSQL does not accept the statement with bound parameters: {message}"
-        )
+    def failed(result: Any, what: str) -> NotEligible:
+        message = result.error_message.decode(errors="replace").strip()
+        return NotEligible("prepare-failed", f"{what}: {message}")
+
+    begun = pgconn.exec_(b"BEGIN")
+    if begun.status != pq.ExecStatus.COMMAND_OK:
+        raise failed(begun, "cannot open a transaction to describe the statement")
     try:
-        described = pgconn.describe_prepared(name)
+        prepared = pgconn.prepare(b"", text.encode(), None)
+        if prepared.status != pq.ExecStatus.COMMAND_OK:
+            raise failed(prepared, "PostgreSQL does not accept the statement with bound parameters")
+        described = pgconn.describe_prepared(b"")
         if described.status != pq.ExecStatus.COMMAND_OK:
-            message = described.error_message.decode(errors="replace").strip()
-            raise NotEligible("prepare-failed", f"PostgreSQL cannot describe the statement: {message}")
+            raise failed(described, "PostgreSQL cannot describe the statement")
         return (
             [described.param_type(index) for index in range(described.nparams)],
             [described.ftype(index) for index in range(described.nfields)],
         )
     finally:
-        pgconn.exec_(b"DEALLOCATE quickset_describe")
+        pgconn.exec_(b"ROLLBACK")
 
 
 def _int_ranges(plan: Plan, case_index: int) -> dict[str, tuple[int | None, int | None]]:

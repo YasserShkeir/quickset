@@ -4,7 +4,7 @@ COMPOSE := docker compose
 RUN := $(COMPOSE) run --rm dev scripts/in-container
 
 .DEFAULT_GOAL := help
-.PHONY: help build test test-released test-master test-master-loop bench bench-released bench-django bench-prepared figures lint format shell clean
+.PHONY: help build test test-released test-master test-master-loop bench bench-released bench-django bench-prepared bench-stages bench-spread bench-latency figures lint format shell clean
 
 help: ## Show this list
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-15s %s\n", $$1, $$2}'
@@ -35,6 +35,15 @@ bench-django: ## Django alone, on gunicorn and uvicorn, next to django-bolt from
 
 bench-prepared: ## Prepared statements in PostgreSQL, off and on, next to the plan tier (about 20 minutes)
 	scripts/bench released --output prepared --variants django-sync,django-prepared,django-fixed,django-fixed-prepared,bolt,bolt-prepared,plan,plan-prepared $(ARGS)
+
+bench-stages: ## Where the time of one 10-row read goes, stage by stage, with no HTTP (about 2 minutes)
+	scripts/bench-script released bench/stages.py $(ARGS)
+
+bench-spread: ## The CPU figure across five fresh server processes for each variant (about 10 minutes)
+	scripts/bench-script released bench/spread.py $(ARGS)
+
+bench-latency: ## Latency at fixed rates with oha, below what one process can answer (about 5 minutes)
+	scripts/bench-script released bench/latency.py $(ARGS)
 
 figures: ## Draw the charts and the diagrams of the README again, from the last benchmark
 	$(RUN) released python bench/chart.py

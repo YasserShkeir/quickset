@@ -84,12 +84,11 @@ In order. Each item is small enough to finish and test on its own.
 
 Asked for by readers in December 2026:
 
-- **The native tier behind PgBouncer.** Describe with the unnamed statement in
-  one transaction, an option to run the executor without named prepared
-  statements, and a test with PgBouncer in transaction mode.
-- **A schema change without a restart.** When PostgreSQL answers
-  `0A000 cached plan must not change result type`, deallocate the statement and
-  prepare it again, and describe the columns again before the next answer.
+- Done on 2026-12-09: **the native tier behind PgBouncer** (the unnamed
+  statement for the check at startup, `NATIVE_PREPARED_STATEMENTS`, and CI
+  through PgBouncer in transaction mode both ways), and **a migration without
+  a restart** (the stale statement is prepared again; see "Known differences"
+  in DESIGN.md).
 - **The benchmark.** A breakdown of one request by stage (building the
   QuerySet, compiling it, the database, the rows, the JSON), the spread of the
   CPU figure across runs and across fresh processes, a route with some hundred

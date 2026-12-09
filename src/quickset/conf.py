@@ -25,6 +25,11 @@ DEFAULTS: dict[str, Any] = {
     "NATIVE_POOL_SIZE": 8,
     # The native executor: the threads that run its queries, in each server process.
     "NATIVE_WORKER_THREADS": 2,
+    # The native executor: keep each statement prepared on its connections.
+    # None follows DISABLE_SERVER_SIDE_CURSORS of the database: Django asks for
+    # that setting behind a pooler in transaction mode (PgBouncer), where a
+    # named statement does not survive. Then each query is an unnamed statement.
+    "NATIVE_PREPARED_STATEMENTS": None,
     # Allow native routes when the project has connection_created receivers.
     # A receiver can set session state that the native connections do not get.
     "NATIVE_ALLOW_CONNECTION_RECEIVERS": False,
