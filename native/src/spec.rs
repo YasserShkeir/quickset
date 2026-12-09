@@ -14,6 +14,11 @@ pub struct RouteSpec {
     pub database: DatabaseSpec,
     pub pool_size: usize,
     pub worker_threads: usize,
+    /// True: each statement is prepared once on each connection, and kept.
+    /// False: each query is sent as an unnamed statement, for a pooler in
+    /// transaction mode that does not keep named statements.
+    #[serde(default = "yes")]
+    pub prepared_statements: bool,
     /// `DJANGO_BOLT_MAX_PARAM_LENGTH` of Django-Bolt.
     pub max_param_length: usize,
     /// The most digits of an `int`, as Django-Bolt limits them.
@@ -23,6 +28,10 @@ pub struct RouteSpec {
     /// In row-major order over `axes`. `None` is an empty result with no query.
     pub cases: Vec<Option<CaseSpec>>,
     pub columns: Vec<ColumnSpec>,
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[derive(Deserialize, Clone, PartialEq, Eq, Hash)]

@@ -25,6 +25,10 @@ DATABASES = {
         "NAME": os.environ.get("QUICKSET_DB_NAME", "quickset"),
         "USER": os.environ.get("QUICKSET_DB_USER", "quickset"),
         "PASSWORD": os.environ.get("QUICKSET_DB_PASSWORD", "quickset"),
+        # The CI run through a PgBouncer that keeps no prepared statements sets
+        # this, as Django's documentation asks. The native executor then sends
+        # unnamed statements.
+        "DISABLE_SERVER_SIDE_CURSORS": os.environ.get("QUICKSET_TEST_POOLER") == "1",
     }
 }
 

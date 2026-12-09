@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import inspect
+import os
 from collections.abc import Iterator
 from typing import Any
 
@@ -50,12 +51,15 @@ def django_db_setup(django_test_environment: None, django_db_blocker: Any) -> It
     These tests do not: the marker wraps each test in a transaction, and the
     native executor could not see rows inside it.
     """
+    # Through a pooler, the database cannot be dropped at the end: the pooler
+    # keeps server connections to it. Those runs keep it (QUICKSET_TEST_KEEPDB).
+    keep = os.environ.get("QUICKSET_TEST_KEEPDB") == "1"
     with django_db_blocker.unblock():
-        created = setup_databases(verbosity=0, interactive=False)
+        created = setup_databases(verbosity=0, interactive=False, keepdb=keep)
     yield
     with django_db_blocker.unblock():
         _disconnect_other_sessions()
-        teardown_databases(created, verbosity=0)
+        teardown_databases(created, verbosity=0, keepdb=keep)
 
 
 def _disconnect_other_sessions() -> None:

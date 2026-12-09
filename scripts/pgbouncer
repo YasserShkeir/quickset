@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Start PgBouncer in transaction mode in front of the test database.
+#
+#   scripts/pgbouncer <port> <max_prepared_statements>
+#
+# CI runs the tests through it twice (.github/workflows/ci.yml): once with a
+# PgBouncer that keeps prepared statements (max_prepared_statements above 0,
+# PgBouncer 1.21 or later), and once with one that keeps none. It needs a
+# pgbouncer binary, and the database of compose.yaml or of the CI service.
+set -euo pipefail
+
+port="${1:?usage: scripts/pgbouncer <port> <max_prepared_statements>}"
+prepared="${2:?usage: scripts/pgbouncer <port> <max_prepared_statements>}"
+user="${QUICKSET_DB_USER:-quickset}"
+password="${QUICKSET_DB_PASSWORD:-quickset}"
+server_host="${QUICKSET_SERVER_HOST:-127.0.0.1}"
+server_port="${QUICKSET_SERVER_PORT:-5432}"
+
+directory="$(mktemp -d)"
+printf '"%s" "%s"\n' "${user}" "${password}" > "${directory}/userlist.txt"
+cat > "${directory}/pgbouncer.ini" <<INI
+[databases]
+* = host=${server_host} port=${server_port}
+
+[pgbouncer]
+listen_addr = 127.0.0.1
+listen_port = ${port}
+unix_socket_dir =
+; The tests connect from this machine only. PgBouncer logs in to PostgreSQL
+; with the password of userlist.txt.
+auth_type = trust
+auth_file = ${directory}/userlist.txt
+pool_mode = transaction
+max_prepared_statements = ${prepared}
+default_pool_size = 20
+max_client_conn = 500
+; The native executor sends the session time zone in "options". A pooler in
+; transaction mode cannot keep session settings, so it is ignored here.
+ignore_startup_parameters = extra_float_digits, options
+logfile = ${directory}/pgbouncer.log
+pidfile = ${directory}/pgbouncer.pid
+INI
+
+pgbouncer --version
+pgbouncer -d "${directory}/pgbouncer.ini"
+for _ in $(seq 1 50); do
+    if (exec 3<>"/dev/tcp/127.0.0.1/${port}") 2>/dev/null; then
+        echo "PgBouncer listens on 127.0.0.1:${port}, transaction mode, max_prepared_statements = ${prepared}"
+        echo "Its log: ${directory}/pgbouncer.log"
+        exit 0
+    fi
+    sleep 0.2
+done
+echo "PgBouncer did not start. Its log:" >&2
+cat "${directory}/pgbouncer.log" >&2
+exit 1
