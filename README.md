@@ -253,9 +253,20 @@ Some common cases:
 | `filter(title__icontains=q)` | `orm`, for now | Django derives the bound value from `q`. |
 | `filter(title__iexact=q)` on SQLite or MySQL | `orm` | There the lookup is a LIKE, and Django escapes the value. On PostgreSQL the value is bound as it is, and the route qualifies. |
 | `filter(score__gte=min_score * 2)` | `orm` | Django must be given the parameter itself. `F("score") + step` is fine. |
+| a list from the request, `filter(id__in=ids)` | `orm` | A parameter is one `int`, `str` or `bool`. A list changes the number of placeholders. |
+| `in_bulk()`, `prefetch_related()`, `count()`, `get()` | `orm` | They send queries of their own. A route returns one lazy QuerySet. |
+| a `Lexeme` in a full-text search | `orm` | Django builds the bound string from the term itself. A plain `SearchQuery(term)` qualifies. |
+| a request value beside a smaller column, `Coalesce("rank", Value(fallback))` | `plan` | PostgreSQL reads the value as the column's type, a `smallint`, and a request can hold more. |
 | a slice with a parameter, `[:limit]` | `orm`, for now | Django writes the number into the SQL text. |
 | `auth=` or guards | `plan` | Django-Bolt runs no authentication for a native route. |
 | a `DecimalField` or `JSONField` column | `plan`, for now | The native executor does not write them yet. |
+
+**Behind PgBouncer.** The `plan` tier uses Django's own connection, so it works
+where Django works. The `native` tier opens its own connections and keeps
+prepared statements on them. Behind PgBouncer in transaction or statement mode,
+that needs a PgBouncer that tracks prepared statements (`max_prepared_statements`,
+version 1.21 or later). This is not tested. Until it is, keep the routes on the
+`plan` tier there: `Quickset(api, tier="plan")`.
 
 ## Run the tests and the benchmark
 

@@ -9,6 +9,17 @@ minor version may change the API.
 
 ### Added
 
+- Tests for cases that readers asked about, with no change in behaviour: a
+  negated condition on a nullable column, two values in one IN list, request
+  values inside CASE and COALESCE, and PostgreSQL full-text search with and
+  without `Lexeme`.
+- The README and the design document say that the native tier is not tested
+  behind PgBouncer, and what it needs there.
+
+## [0.1.1] - 2026-12-03
+
+### Added
+
 - `make bench-django`: the benchmark's queries as plain Django views on
   gunicorn and uvicorn, next to Django-Bolt. The results are in
   `docs/BENCHMARKS.md`, under "Django alone".
@@ -16,8 +27,6 @@ minor version may change the API.
   what the plan tier saves. Plain Django, Django-Bolt and the plan tier run with
   prepared statements off and on, beside plain Django views whose SQL is fixed
   once. The results are in `docs/BENCHMARKS.md`, under "Prepared statements".
-
-## [0.1.1] - 2026-12-03
 
 ### Fixed
 

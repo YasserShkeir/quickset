@@ -82,6 +82,21 @@ In order. Each item is small enough to finish and test on its own.
 - Variants for MySQL and SQLite on the plan tier. The capture code is not
   specific to PostgreSQL, but only PostgreSQL is tested.
 
+Asked for by readers in December 2026:
+
+- **The native tier behind PgBouncer.** Describe with the unnamed statement in
+  one transaction, an option to run the executor without named prepared
+  statements, and a test with PgBouncer in transaction mode.
+- **A schema change without a restart.** When PostgreSQL answers
+  `0A000 cached plan must not change result type`, deallocate the statement and
+  prepare it again, and describe the columns again before the next answer.
+- **The benchmark.** A breakdown of one request by stage (building the
+  QuerySet, compiling it, the database, the rows, the JSON), the spread of the
+  CPU figure across runs and across fresh processes, a route with some hundred
+  rows, and the latency at a fixed request rate.
+- **How much memory a plan takes**, measured, and what happens with libraries
+  that change managers, routers or connections.
+
 ## Questions for Django-Bolt
 
 These would let quickset do more. Each is for Django-Bolt's maintainers to
