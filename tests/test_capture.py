@@ -7,6 +7,7 @@ import typing
 from collections.abc import Iterator
 
 import pytest
+from django.contrib.postgres.search import SearchQuery, SearchVector
 from django.db import connections
 from django.db.models import CharField, Lookup
 from django.test.utils import register_lookup
@@ -19,6 +20,11 @@ from quickset.shape import read_shape
 from tests import routes
 from tests.project.models import Article
 from tests.routes import ArticleBrief
+
+try:
+    from django.contrib.postgres.search import Lexeme
+except ImportError:  # Django 5.2 has no Lexeme
+    Lexeme = None
 
 INT4_MIN, INT4_MAX = -(2**31), 2**31 - 1
 
@@ -272,3 +278,43 @@ def test_a_statement_that_changes_for_the_empty_string_is_refused() -> None:
     with register_lookup(CharField, SameOrNull), pytest.raises(NotEligible) as refused:
         plan_of(empty_is_null)
     assert refused.value.reason.code == "value-dependent-sql"
+
+
+# -- PostgreSQL full-text search ---------------------------------------------------
+
+
+def plain_search(term: str) -> list[ArticleBrief]:
+    return Article.objects.annotate(search=SearchVector("title")).filter(search=SearchQuery(term))
+
+
+def test_a_plain_search_query_binds_the_term_as_it_is() -> None:
+    (statement,) = plan_of(plain_search).cases
+    assert "plainto_tsquery(%s)" in statement.sql and bound(statement) == ["term"]
+    assert statement.bind({"term": "it's 50% off"}) == ["", "it's 50% off"]
+
+
+needs_lexeme = pytest.mark.skipif(Lexeme is None, reason="Lexeme is in Django 6.0 and later")
+
+
+def lexeme_search(term: str) -> list[ArticleBrief]:
+    return Article.objects.annotate(search=SearchVector("title")).filter(search=SearchQuery(Lexeme(term)))
+
+
+@needs_lexeme
+def test_django_binds_a_string_that_it_builds_from_lexemes() -> None:
+    # One placeholder holds a string that Lexeme.as_sql() made in Python: each
+    # term quoted, its special characters turned into spaces.
+    queryset = Article.objects.annotate(search=SearchVector("title")).filter(
+        search=SearchQuery(Lexeme("cat") | Lexeme("it's"))
+    )
+    _, params = queryset.values("id").query.sql_with_params()
+    assert params[-1] == "('cat' | 'it s')"
+
+
+@needs_lexeme
+def test_a_lexeme_is_refused() -> None:
+    # The bound value is never the term itself, and Lexeme("") raises. So the
+    # route stays with Django, whichever of the two is seen first.
+    with pytest.raises(NotEligible) as refused:
+        plan_of(lexeme_search)
+    assert refused.value.reason.code in {"capture-failed", "derived-value"}

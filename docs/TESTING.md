@@ -25,11 +25,11 @@ Django-Bolt that people can install today and with the one that has native route
 
 | Run | django-bolt | Tiers that can run | Command | Tests |
 | --- | --- | --- | --- | --- |
-| `released` | 0.13.0 from PyPI | `orm`, `plan` | `make test-released` | 278 pass, 20 skip |
-| `master` | built from the pinned commit `f42ed9e` (2026-11-29) | `orm`, `plan`, `native` | `make test-master` | 297 pass, 1 skips |
-| `master`, reads on the event loop | the same, with `BOLT_ASYNC_ORM_ON_LOOP = True` | the same; the `plan` tier reads on the event loop | `make test-master-loop` | 298 pass |
+| `released` | 0.13.0 from PyPI | `orm`, `plan` | `make test-released` | 322 pass, 20 skip |
+| `master` | built from the pinned commit `f42ed9e` (2026-11-29) | `orm`, `plan`, `native` | `make test-master` | 341 pass, 1 skips |
+| `master`, reads on the event loop | the same, with `BOLT_ASYNC_ORM_ON_LOOP = True` | the same; the `plan` tier reads on the event loop | `make test-master-loop` | 342 pass |
 
-`make test` runs all three. The counts are from 2026-12-03.
+`make test` runs all three. The counts are from 2026-12-09.
 
 The versions are arguments at the top of `docker/Dockerfile`. `native/Cargo.toml`
 takes `bolt-native-abi` from the same commit: change both together.
@@ -59,16 +59,19 @@ pass `--server-cpus` and `--load-cpus` to `bench/run.py`.
 
 ### Parity is the main test
 
-`tests/routes.py` declares 19 routes. `tests/conftest.py` declares all of them
+`tests/routes.py` declares 24 routes. `tests/conftest.py` declares all of them
 three times, on three APIs: one allowed up to `orm`, one up to `plan`, one up to
 `native`. `tests/test_parity.py` sends each request to every API and compares
 the status, the content type and the body.
 
 The `orm` tier is the reference. It is plain Django-Bolt.
 
-- About 160 fixed URLs: the ends of each integer range, every way to write a
+- About 190 fixed URLs: the ends of each integer range, every way to write a
   bool, text that JSON must escape, the characters of a LIKE, bad escapes,
-  repeated keys, values over the length limit, missing values.
+  repeated keys, values over the length limit, missing values. Five routes are
+  cases that readers asked about: a negated condition on a nullable column, two
+  values in one IN list, request values inside CASE and COALESCE, and a
+  full-text search.
 - Seven property tests (Hypothesis) that generate ints, text, bools and raw
   query strings.
 

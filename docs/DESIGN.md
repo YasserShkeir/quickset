@@ -244,7 +244,14 @@ These are real, and `quickset check` prints the first one whenever a route is na
   the first parameter of the function.
 - A plan is fixed at startup. A **schema change** needs a restart, as a prepared
   statement would. The native tier answers 500 when a column type no longer
-  matches.
+  matches. A migration that adds a column and moves the reads to it later, and
+  never changes a type in place, does not meet this.
+- The native tier is **not tested behind PgBouncer**. Its executor keeps
+  prepared statements on its own connections, and the check at startup prepares
+  and describes each statement on Django's connection. In transaction or
+  statement mode both need a PgBouncer that tracks prepared statements
+  (`max_prepared_statements`, version 1.21 or later). The plan tier uses
+  Django's connection as Django does, and is not affected.
 - django-bolt **0.13.0** answers 500 for a QuerySet whose Struct renames a field
   (`rename="camel"`). Its master branch returns the rows. The plan tier returns
   the rows on both.
