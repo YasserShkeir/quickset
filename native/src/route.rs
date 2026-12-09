@@ -3,6 +3,7 @@
 
 use std::error::Error;
 use std::fmt;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use bolt_native_abi::{RequestRef, Responder};
 use bytes::BytesMut;
@@ -209,6 +210,10 @@ struct Bind {
 struct Case {
     sql: String,
     binds: Vec<Bind>,
+    /// Set when preparing the statement again still gives a stale one: a
+    /// pooler such as PgBouncer can keep one server-side statement for a query
+    /// text, for every client. The statement is then sent unnamed.
+    unnamed: AtomicBool,
 }
 
 impl Case {
@@ -378,6 +383,7 @@ impl Route {
                 Ok(Some(Case {
                     sql: case.sql,
                     binds,
+                    unnamed: AtomicBool::new(false),
                 }))
             })
             .collect::<Result<Vec<_>, String>>()?;
@@ -478,14 +484,26 @@ impl Route {
             .get()
             .await
             .map_err(|error| Failure::Pool(error.to_string()))?;
-        if !self.prepared_statements {
+        if !self.prepared_statements || case.unnamed.load(Ordering::Relaxed) {
             return self.run_unnamed(&client, case, &bound).await;
         }
         match self.run_prepared(&client, case, &bound).await {
             // Prepare the statement again, once, and check it again.
             Err(Failure::Database(error)) if stale(&error) => {
                 client.statement_cache.remove(&case.sql, &[]);
-                self.run_prepared(&client, case, &bound).await
+                match self.run_prepared(&client, case, &bound).await {
+                    Err(Failure::Database(error)) if stale(&error) => {
+                        client.statement_cache.remove(&case.sql, &[]);
+                        case.unnamed.store(true, Ordering::Relaxed);
+                        eprintln!(
+                            "[quickset] WARNING: {}: the database keeps an out-of-date prepared \
+                             statement; this statement is sent unnamed until a restart",
+                            self.name
+                        );
+                        self.run_unnamed(&client, case, &bound).await
+                    }
+                    reply => reply,
+                }
             }
             reply => reply,
         }

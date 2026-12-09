@@ -79,4 +79,9 @@ COPY requirements-bench.txt /opt/requirements-bench.txt
 RUN uv pip install --python /opt/venvs/released/bin/python -r /opt/requirements-bench.txt \
     && uv pip install --python /opt/venvs/master/bin/python -r /opt/requirements-bench.txt
 
+# oha: a load generator that holds a fixed request rate, for the latency at a
+# steady load (`make bench-latency`). wrk sends requests as fast as it can.
+RUN cargo install oha --version 1.17.0 --locked \
+    && rm -rf "${CARGO_HOME}/registry" "${CARGO_HOME}/git"
+
 WORKDIR /app
