@@ -44,19 +44,15 @@ os.environ.setdefault("DJANGO_SETTINGS_MODULE", "bench.settings")
 MIN_SCORE = 10
 
 
-async def list_articles(min_score: int = 0) -> list[Any]:
-    """The function of the 10-row route, as bench/api.py declares it."""
-    from tests.project.models import Article
-
-    return Article.objects.filter(published=True, score__gte=min_score).order_by("id")[:10]
-
-
-def timed(work: Callable[[], Any], iterations: int) -> float:
-    """Run ``work`` ``iterations`` times and return the microseconds of one run."""
-    start = time.perf_counter_ns()
+def timed(work: Callable[[], Any], iterations: int) -> tuple[float, float]:
+    """Run ``work`` ``iterations`` times. Return the microseconds of one run:
+    elapsed, and the CPU time of this process, which leaves out the wait for
+    PostgreSQL."""
+    start, cpu_start = time.perf_counter_ns(), time.process_time_ns()
     for _ in range(iterations):
         work()
-    return (time.perf_counter_ns() - start) / iterations / 1000
+    cpu = time.process_time_ns() - cpu_start
+    return (time.perf_counter_ns() - start) / iterations / 1000, cpu / iterations / 1000
 
 
 def main() -> None:
@@ -80,6 +76,7 @@ def main() -> None:
     import msgspec
     from django.db import connection
 
+    from bench.api import list_articles  # the function of the 10-row route
     from quickset.capture import capture
     from quickset.params import read_params
     from quickset.shape import read_shape
@@ -160,14 +157,11 @@ def main() -> None:
             "end to end": plan_end_to_end,
         },
     }
-    # "compile it to SQL" times a build too. Its own share is that minus a build.
-    compile_includes_build = True
-
     # Warm both paths, then alternate their order from round to round.
     for path in stages.values():
         for work in path.values():
             timed(work, max(args.iterations // 10, 50))
-    samples: dict[str, dict[str, list[float]]] = {
+    samples: dict[str, dict[str, list[tuple[float, float]]]] = {
         path: {stage: [] for stage in works} for path, works in stages.items()
     }
     order = list(stages)
@@ -179,17 +173,18 @@ def main() -> None:
     results: dict[str, list[dict[str, Any]]] = {}
     for path, by_stage in samples.items():
         rows_out = []
-        for stage, values in by_stage.items():
-            median = statistics.median(values)
-            if stage == "compile it to SQL" and compile_includes_build:
-                build_median = statistics.median(by_stage["build the QuerySet"])
-                median -= build_median
-                low, high = min(values) - build_median, max(values) - build_median
-            else:
-                low, high = min(values), max(values)
-            rows_out.append(
-                {"stage": stage, "us": round(median, 2), "low_us": round(low, 2), "high_us": round(high, 2)}
-            )
+        for stage, pairs in by_stage.items():
+            entry: dict[str, Any] = {"stage": stage}
+            for key, index in (("us", 0), ("cpu_us", 1)):
+                values = [pair[index] for pair in pairs]
+                # "compile it to SQL" times a build too. Its own share is that minus a build.
+                if stage == "compile it to SQL":
+                    build = statistics.median(pair[index] for pair in by_stage["build the QuerySet"])
+                    values = [value - build for value in values]
+                entry[key] = round(statistics.median(values), 2)
+                entry[f"low_{key}"] = round(min(values), 2)
+                entry[f"high_{key}"] = round(max(values), 2)
+            rows_out.append(entry)
         results[path] = rows_out
 
     facts = {
@@ -201,7 +196,8 @@ def main() -> None:
         "database": f"PostgreSQL in a second container, {run.ARTICLES} articles, the 10-row query of the benchmark",
         "method": (
             f"one process, no HTTP; each stage {args.iterations} times a round, {args.rounds} rounds, "
-            "the order of the two paths alternating; the median round, and the lowest and highest"
+            "the order of the two paths alternating; the median round. Elapsed time, and the CPU time of "
+            "the process, which leaves out the wait for PostgreSQL"
         ),
         "converters": "none" if not converters else ", ".join(sorted({type(c).__name__ for c in converters})),
     }
@@ -231,20 +227,34 @@ def markdown(document: dict[str, Any]) -> str:
     lines = ["# Stages of one 10-row read", "", "Written by `bench/stages.py`. Do not edit by hand.", ""]
     lines += ["| Condition | Value |", "| --- | --- |"]
     lines += [f"| {name} | {value} |" for name, value in document["conditions"].items()]
-    lines += ["", "Microseconds for one read: the median round, then the lowest and the highest round.", ""]
-    lines += ["| Stage | Django-Bolt | Plan tier |", "| --- | ---: | ---: |"]
+    lines += ["", "Microseconds for one read, the median round. CPU leaves out the wait for PostgreSQL.", ""]
+    lines += [
+        "| Stage | Django-Bolt, elapsed | Django-Bolt, CPU | Plan tier, elapsed | Plan tier, CPU |",
+        "| --- | ---: | ---: | ---: | ---: |",
+    ]
     for stage in ORDER:
-        lines.append(f"| {stage} | {cell(bolt.get(stage))} | {cell(plan.get(stage))} |")
-    sums = [sum(path[stage]["us"] for stage in ORDER if stage in path) for path in (bolt, plan)]
-    lines.append(f"| **sum of the stages** | **{sums[0]:,.1f}** | **{sums[1]:,.1f}** |")
-    lines.append(f"| end to end, timed as one | {cell(bolt['end to end'])} | {cell(plan['end to end'])} |")
+        lines.append(
+            f"| {stage} | {cell(bolt.get(stage), 'us')} | {cell(bolt.get(stage), 'cpu_us')} "
+            f"| {cell(plan.get(stage), 'us')} | {cell(plan.get(stage), 'cpu_us')} |"
+        )
+    sums = {
+        (name, key): sum(path[stage][key] for stage in ORDER if stage in path)
+        for name, path in (("bolt", bolt), ("plan", plan))
+        for key in ("us", "cpu_us")
+    }
+    lines.append(
+        f"| **sum of the stages** | **{sums['bolt', 'us']:,.1f}** | **{sums['bolt', 'cpu_us']:,.1f}** "
+        f"| **{sums['plan', 'us']:,.1f}** | **{sums['plan', 'cpu_us']:,.1f}** |"
+    )
+    lines.append(
+        f"| end to end, timed as one | {cell(bolt['end to end'], 'us')} | {cell(bolt['end to end'], 'cpu_us')} "
+        f"| {cell(plan['end to end'], 'us')} | {cell(plan['end to end'], 'cpu_us')} |"
+    )
     return "\n".join(lines) + "\n"
 
 
-def cell(row: dict[str, Any] | None) -> str:
-    if row is None:
-        return "—"
-    return f"{row['us']:,.1f} ({row['low_us']:,.1f} to {row['high_us']:,.1f})"
+def cell(row: dict[str, Any] | None, key: str) -> str:
+    return "—" if row is None else f"{row[key]:,.1f}"
 
 
 if __name__ == "__main__":

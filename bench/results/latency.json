@@ -1,0 +1,107 @@
+{
+  "conditions": {
+    "date": "2026-12-09 16:51 UTC",
+    "machine": "aarch64, 11 CPUs visible, Linux 6.12.54-linuxkit",
+    "python": "3.13.18",
+    "django": "6.1.4",
+    "django-bolt": "0.13.0 (the release on PyPI)",
+    "msgspec": "0.23.0",
+    "psycopg": "3.3.9",
+    "server": "1 process for each variant, on CPUs 0-3; Django-Bolt with runbolt",
+    "database": "PostgreSQL 17 in a second container, on its own CPUs (compose.bench.yaml), 2000 articles",
+    "load": "oha 1.17.0 in the server's container, on CPUs 4-5, 64 connections, a fixed rate with latency correction; for each rate a 5 s warm-up and 30 s measured",
+    "access log": "off for every variant"
+  },
+  "measurements": [
+    {
+      "rate": 1000,
+      "reached_per_second": 1000.0960181840778,
+      "p50_ms": 0.8507089999999999,
+      "p95_ms": 1.513209,
+      "p99_ms": 3.24475,
+      "cpu_us_per_request": 547.0182339411313,
+      "not_2xx": 0,
+      "errors": 0,
+      "cut_off_at_the_end": 5,
+      "error_kinds": {
+        "aborted due to deadline": 5
+      },
+      "variant": "bolt"
+    },
+    {
+      "rate": 2000,
+      "reached_per_second": 1999.849772306412,
+      "p50_ms": 1.634042,
+      "p95_ms": 3.793292,
+      "p99_ms": 37.97725,
+      "cpu_us_per_request": 458.19721314754315,
+      "not_2xx": 0,
+      "errors": 0,
+      "cut_off_at_the_end": 1,
+      "error_kinds": {
+        "aborted due to deadline": 1
+      },
+      "variant": "bolt"
+    },
+    {
+      "rate": 2500,
+      "reached_per_second": 2251.4908285985734,
+      "p50_ms": 1946.9222510000002,
+      "p95_ms": 3032.299877,
+      "p99_ms": 3093.308293,
+      "cpu_us_per_request": 529.4509891086909,
+      "not_2xx": 0,
+      "errors": 0,
+      "cut_off_at_the_end": 64,
+      "error_kinds": {
+        "aborted due to deadline": 64
+      },
+      "variant": "bolt"
+    },
+    {
+      "rate": 1000,
+      "reached_per_second": 1000.0632708429289,
+      "p50_ms": 0.7463329999999999,
+      "p95_ms": 1.768875,
+      "p99_ms": 3.916292,
+      "cpu_us_per_request": 454.0151338377946,
+      "not_2xx": 0,
+      "errors": 0,
+      "cut_off_at_the_end": 4,
+      "error_kinds": {
+        "aborted due to deadline": 4
+      },
+      "variant": "plan"
+    },
+    {
+      "rate": 2000,
+      "reached_per_second": 1999.8292663970897,
+      "p50_ms": 0.915166,
+      "p95_ms": 3.142792,
+      "p99_ms": 53.822666999999996,
+      "cpu_us_per_request": 338.0112670422347,
+      "not_2xx": 0,
+      "errors": 0,
+      "cut_off_at_the_end": 1,
+      "error_kinds": {
+        "aborted due to deadline": 1
+      },
+      "variant": "plan"
+    },
+    {
+      "rate": 2500,
+      "reached_per_second": 2499.7793249288598,
+      "p50_ms": 1.117208,
+      "p95_ms": 24.251542,
+      "p99_ms": 130.717041,
+      "cpu_us_per_request": 302.14541915009937,
+      "not_2xx": 0,
+      "errors": 0,
+      "cut_off_at_the_end": 1,
+      "error_kinds": {
+        "aborted due to deadline": 1
+      },
+      "variant": "plan"
+    }
+  ]
+}

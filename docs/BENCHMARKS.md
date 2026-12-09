@@ -21,6 +21,11 @@ to what the plan tier saves: plain Django, Django-Bolt and the plan tier, each
 with prepared statements off and on, and plain Django views whose SQL is fixed
 once. It writes `bench/results/prepared.json` and `prepared.md`.
 
+`make bench-stages`, `make bench-spread` and `make bench-latency` answer three
+questions from readers: where the time of one request goes, how steady the
+CPU figure is across fresh processes, and the latency at a fixed rate. Each
+writes `bench/results/<name>.json` and `<name>.md`.
+
 ## What is compared
 
 Each workload is one query with one response, served five ways by the same server:
@@ -340,6 +345,142 @@ The difference changes its sign between the two runs, on two of the three
 routes. For Django-Bolt, and for the plan tier on it, this machine cannot show
 what a prepared statement changes. The second run is
 `scripts/bench released --output prepared-check --variants bolt,bolt-prepared`.
+
+## Where the time of one request goes
+
+`make bench-stages` (`bench/stages.py`) times each stage of the 10-row read on
+its own, in one process, with no HTTP and no server, on the benchmark's
+database: what Django-Bolt does with the QuerySet that a handler returns, and
+what the plan tier does instead. The two paths alternate from round to round
+after a warm-up of both. CPU is the time of the process, so it leaves out the
+wait for PostgreSQL.
+
+<!-- stages:start -->
+| Condition | Value |
+| --- | --- |
+| date | 2026-12-09 16:36 UTC |
+| machine | aarch64, 11 CPUs visible, Linux 6.12.54-linuxkit |
+| python | 3.13.18 |
+| django | 6.1.4 |
+| msgspec | 0.23.0 |
+| database | PostgreSQL in a second container, 2000 articles, the 10-row query of the benchmark |
+| method | one process, no HTTP; each stage 2000 times a round, 9 rounds, the order of the two paths alternating; the median round. Elapsed time, and the CPU time of the process, which leaves out the wait for PostgreSQL |
+| converters | none |
+
+Microseconds for one read, the median round. CPU leaves out the wait for PostgreSQL.
+
+| Stage | Django-Bolt, elapsed | Django-Bolt, CPU | Plan tier, elapsed | Plan tier, CPU |
+| --- | ---: | ---: | ---: | ---: |
+| build the QuerySet | 62.5 | 62.5 | — | — |
+| compile it to SQL | 64.4 | 64.4 | — | — |
+| bind the value | — | — | 0.2 | 0.2 |
+| run it and fetch the rows | 124.6 | 52.5 | 123.0 | 53.1 |
+| rows to dicts | 3.2 | 3.2 | 4.7 | 4.7 |
+| validate (msgspec.convert) | 2.1 | 2.1 | 2.2 | 2.2 |
+| encode JSON | 1.9 | 1.9 | 1.9 | 1.9 |
+| **sum of the stages** | **258.8** | **186.7** | **132.0** | **62.1** |
+| end to end, timed as one | 315.4 | 242.6 | 136.0 | 64.4 |
+<!-- stages:end -->
+
+- **The plan tier removes building and compiling the QuerySet**:
+  62 µs and 64 µs of CPU here. It also removes
+  Django's evaluation of the QuerySet around them: the ORM path end to end
+  takes 56 µs more than its stages add up to, for iterating, the
+  chunked fetch and the pipeline of converters. One read costs
+  243 µs of CPU on the ORM path and 64 µs on the plan tier.
+- **Running the query and fetching the rows costs the same on both**: about
+  53 µs of CPU, and about 123 µs elapsed with the wait for PostgreSQL.
+- **Rows to dicts, validation and JSON are small for 10 rows**: under 10 µs
+  together.
+- The server's saving in `make bench` (about 160 to 210 µs a request) is of
+  the same size. HTTP and Django-Bolt's own work are not in these stages, and
+  the two paths share them.
+
+## The spread across fresh processes
+
+`make bench-spread` (`bench/spread.py`) starts a new server process for each
+variant five times, alternating which variant goes first, and measures the
+10-row route five times in each process, as `make bench` does.
+
+<!-- spread:start -->
+| Condition | Value |
+| --- | --- |
+| date | 2026-12-09 16:44 UTC |
+| machine | aarch64, 11 CPUs visible, Linux 6.12.54-linuxkit |
+| python | 3.13.18 |
+| django | 6.1.4 |
+| django-bolt | 0.13.0 (the release on PyPI) |
+| msgspec | 0.23.0 |
+| psycopg | 3.3.9 |
+| server | 1 process for each variant, on CPUs 0-3; Django-Bolt with runbolt |
+| database | PostgreSQL 17 in a second container, on its own CPUs (compose.bench.yaml), 2000 articles |
+| load | wrk in the server's container, on CPUs 4-5, 2 threads, 64 connections; in each of 5 fresh processes for each variant, a 2 s warm-up and 5 runs of 8 s |
+| access log | off for every variant |
+
+`GET /list?min_score=10`, the 10-row route. Lowest, median and highest.
+
+| Figure | Across | Django-Bolt | Plan tier |
+| --- | --- | ---: | ---: |
+| Server CPU per request | the processes (median of each) | 397 / **404** / 452 µs | 236 / **240** / 256 µs |
+| Server CPU per request | every run | 390 / **404** / 496 µs | 235 / **240** / 372 µs |
+| Requests per second | the processes (median of each) | 2,529 / **2,834** / 2,894 | 4,940 / **5,212** / 5,259 |
+| Requests per second | every run | 2,306 / **2,834** / 2,943 | 3,404 / **5,209** / 5,289 |
+
+The saving in CPU for a request, process by process: 161 to 208 µs, median 164 µs.
+<!-- spread:end -->
+
+- **The saving held in every process**: 161 to 208 µs of CPU a request,
+  median 164 µs.
+- Within a process, the five runs of a variant stayed within a few percent,
+  except in two processes in which the laptop was busier (a macOS storage scan
+  used about two cores during the run). Their slowest runs are the far ends of
+  "every run".
+
+## Latency at a fixed rate
+
+`make bench-latency` (`bench/latency.py`) sends the 10-row route at a fixed
+rate with oha, which corrects for coordinated omission, and reports p50, p95
+and p99 at each rate. `make bench` keeps 64 connections busy and lets the rate
+vary: that shows how much one process can answer, not the latency below that.
+
+<!-- latency:start -->
+| Condition | Value |
+| --- | --- |
+| date | 2026-12-09 16:51 UTC |
+| machine | aarch64, 11 CPUs visible, Linux 6.12.54-linuxkit |
+| python | 3.13.18 |
+| django | 6.1.4 |
+| django-bolt | 0.13.0 (the release on PyPI) |
+| msgspec | 0.23.0 |
+| psycopg | 3.3.9 |
+| server | 1 process for each variant, on CPUs 0-3; Django-Bolt with runbolt |
+| database | PostgreSQL 17 in a second container, on its own CPUs (compose.bench.yaml), 2000 articles |
+| load | oha 1.17.0 in the server's container, on CPUs 4-5, 64 connections, a fixed rate with latency correction; for each rate a 5 s warm-up and 30 s measured |
+| access log | off for every variant |
+
+`GET /list?min_score=10`, the 10-row route.
+
+| Rate asked | Variant | Rate reached | p50 | p95 | p99 | Server CPU per request |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 1,000 | Django-Bolt | 1,000 | 0.85 ms | 1.51 ms | 3.24 ms | 547 µs |
+| 1,000 | quickset, plan tier | 1,000 | 0.75 ms | 1.77 ms | 3.92 ms | 454 µs |
+| 2,000 | Django-Bolt | 2,000 | 1.63 ms | 3.79 ms | 37.98 ms | 458 µs |
+| 2,000 | quickset, plan tier | 2,000 | 0.92 ms | 3.14 ms | 53.82 ms | 338 µs |
+| 2,500 | Django-Bolt | 2,251 | 1946.92 ms | 3032.30 ms | 3093.31 ms | 529 µs |
+| 2,500 | quickset, plan tier | 2,500 | 1.12 ms | 24.25 ms | 130.72 ms | 302 µs |
+<!-- latency:end -->
+
+- **At 1,000 requests a second both are far below their limit, and the
+  latency is about the same.** A first run of the same script had the plan
+  tier slightly ahead at p95 (1.86 against 1.97 ms), this one Django-Bolt.
+  Below saturation, the saving in CPU is spare CPU, not a shorter wait.
+- **The difference is near the limit of one process.** At 2,500 requests a
+  second, Django-Bolt could not keep up in this run (it reached 2,251, and the
+  requests queued), and the plan tier held the rate. In the first run both
+  held 2,500, Django-Bolt with a p95 of 25 ms and the plan tier with 1.8 ms.
+  Near saturation, the figures change from run to run on this laptop.
+- The server CPU for a request is higher at a low rate than in `make bench`,
+  for both: an idle server spends CPU between requests too.
 
 ## What the numbers say
 

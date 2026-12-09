@@ -222,6 +222,14 @@ that machine. They are not a forecast for another one. The full tables, the
 conditions and how to read them are in
 [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
+Readers asked three more questions, and
+[docs/BENCHMARKS.md](docs/BENCHMARKS.md) has the answers. Where the time goes:
+building and compiling the QuerySet, with Django's evaluation around it, is
+about 180 µs of CPU for one 10-row read, which the plan tier does not spend.
+The saving held in every one of five fresh server processes. And at a steady
+1,000 requests a second, far below the limit, the latency is the same: the
+saving shows as spare CPU, and near the limit of one process.
+
 Run it yourself: `make build`, then `make bench` for the first table,
 `make bench-released` for the second and `make bench-django` for the third. With fewer than 11 CPUs in Docker, the
 benchmark runs without pinning the CPUs, and says so.

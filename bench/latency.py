@@ -19,10 +19,13 @@ from __future__ import annotations
 import argparse
 import json
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
-from bench import run  # sets sys.path and DJANGO_SETTINGS_MODULE
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from bench import run
 
 ROOT = Path(__file__).resolve().parent.parent
 VARIANTS = ("bolt", "plan")
@@ -64,7 +67,11 @@ def measure(
     report = oha(url, rate, args.seconds, args, flags)
     cpu = server.cpu_seconds() - cpu_before
     statuses = {int(code): count for code, count in report.get("statusCodeDistribution", {}).items()}
-    errors = sum(report.get("errorDistribution", {}).values())
+    error_kinds = report.get("errorDistribution", {})
+    # oha stops the requests that are still in flight when the time is up, and
+    # counts them as errors. They are not answers of the server.
+    cut_off = sum(count for kind, count in error_kinds.items() if "deadline" in kind)
+    errors = sum(error_kinds.values()) - cut_off
     answered = sum(statuses.values())
     percentiles = report["latencyPercentiles"]
     return {
@@ -76,6 +83,8 @@ def measure(
         "cpu_us_per_request": cpu / answered * 1e6 if answered else None,
         "not_2xx": sum(count for code, count in statuses.items() if not 200 <= code < 300),
         "errors": errors,
+        "cut_off_at_the_end": cut_off,
+        "error_kinds": error_kinds,
     }
 
 
