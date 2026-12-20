@@ -9,6 +9,6 @@ if [ "$(docker info --format '{{.NCPU}}')" -ge 11 ]; then
     files+=(-f compose.bench.yaml)
 fi
 
-exec docker compose "${files[@]}" run --rm dev scripts/in-container master sh -c '
+exec docker compose "${files[@]}" run --rm dev scripts/in-container released sh -c '
     uv pip install --quiet --python "${VIRTUAL_ENV}/bin/python" "asciinema>=2.4,<3" &&
     asciinema rec --quiet --overwrite --cols 100 --rows 25 -c "bash bench/demo.sh" docs/assets/demo.cast'

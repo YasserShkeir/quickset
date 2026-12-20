@@ -3,7 +3,7 @@
 What is built, what comes next, and what is decided.
 For how it works, see [DESIGN.md](DESIGN.md). For the facts it rests on, see [FINDINGS.md](FINDINGS.md).
 
-Last updated: 2026-12-02.
+Last updated: 2026-12-20.
 
 ## Where it stands
 
@@ -13,13 +13,13 @@ quickset 0.1.0 is the first release. The Python package is on PyPI as
 | Part | State |
 | --- | --- |
 | Capture, purity check, plans with cases | Done, tested |
-| `orm` and `plan` tiers | Done. They run on **released** django-bolt 0.13.0. |
-| `plan` tier on Django-Bolt's event loop | Done. With `BOLT_ASYNC_ORM_ON_LOOP` (django-bolt master), the statement goes out through `async_orm.fetch`, the function Django-Bolt uses for its own fixed statements. |
-| `native` tier (Rust executor) | Done for `int`, `str` and `bool` parameters and for integer, text, bool, `timestamptz`, `date` and `uuid` columns. It needs django-bolt **master**. |
+| `orm` and `plan` tiers | Done. They run on django-bolt 0.13.0 and later. |
+| `plan` tier on Django-Bolt's event loop | Done. With `BOLT_ASYNC_ORM_ON_LOOP` (django-bolt 0.14.0 or later), the statement goes out through `async_orm.fetch`, the function Django-Bolt uses for its own fixed statements. |
+| `native` tier (Rust executor) | Done for `int`, `str` and `bool` parameters and for integer, text, bool, `timestamptz`, `date` and `uuid` columns. It needs django-bolt 0.14.0 or later. |
 | `manage.py quickset check` | Done |
 | Test environment (Docker, two django-bolt versions, three runs) | Done: `make test` |
 | Benchmark | Done: `make bench`, results in [BENCHMARKS.md](BENCHMARKS.md) |
-| Packaging | The Python package is on PyPI, and CI runs every test. The native executor has no wheel yet ("Next", 9). |
+| Packaging | The Python package is on PyPI, and CI runs every test. The native executor has no wheel yet ("Next", 1). |
 
 ## Decisions
 
@@ -49,29 +49,31 @@ Each is open to change.
 
 In order. Each item is small enough to finish and test on its own.
 
-1. **`manage.py quickset verify`.** Send generated requests to each tier of every
+1. **Wheels for the native executor:** `quickset-native` (abi3, Linux and
+   macOS, x86-64 and arm64). Django-Bolt released native routes in 0.14.0, on
+   2026-12-13, so nothing waits on Django-Bolt any more. Until the wheels
+   exist, the executor is built from this repository, against the commit of
+   that release.
+2. **`manage.py quickset verify`.** Send generated requests to each tier of every
    route and compare the bytes, as `tests/parity.py` does. It lets a project prove
    parity on its own data before it switches a route on.
-2. **Pagination.** `limit` and `offset` parameters with bounds, added by quickset
+3. **Pagination.** `limit` and `offset` parameters with bounds, added by quickset
    as `LIMIT $n OFFSET $m`. Today a slice with a parameter is not eligible,
    because Django writes the numbers into the SQL text.
-3. **`contains`, `startswith`, `endswith`.** Recognize Django's wrapper
+4. **`contains`, `startswith`, `endswith`.** Recognize Django's wrapper
    (`%` + escaped text + `%`) and apply it at request time. Search-as-you-type
    routes are hot, and today they stay on the `orm` tier.
-4. **More native column types:** `numeric` (as Python prints a `Decimal`),
+5. **More native column types:** `numeric` (as Python prints a `Decimal`),
    `float8`, `jsonb`, `time`. Each needs its writer checked against msgspec with
    a property test, as the existing ones are.
-5. **More parameter types:** `uuid`, `date`, `datetime`, and `T | None`. `None`
+6. **More parameter types:** `uuid`, `date`, `datetime`, and `T | None`. `None`
    is its own case, because Django writes `IS NULL`.
-6. **The active time zone as a bound value** on the plan tier, so that `__date`
+7. **The active time zone as a bound value** on the plan tier, so that `__date`
    lookups become eligible.
-7. **TLS** for the native executor (`tokio-postgres-rustls`), and a Unix socket.
-8. **A lock file.** `quickset check --write` records each plan and what
+8. **TLS** for the native executor (`tokio-postgres-rustls`), and a Unix socket.
+9. **A lock file.** `quickset check --write` records each plan and what
    PostgreSQL described. Startup then needs no database connection, and a
    deployment fails early when a migration changed a plan.
-9. **Wheels for the native executor:** `quickset-native` (abi3, Linux and
-   macOS, x86-64 and arm64), once Django-Bolt has released native routes. Until
-   then the executor is built against one commit of its master branch.
 
 ## Later
 
@@ -106,20 +108,21 @@ decide.
    makes public routes native.
 2. For the database of a native handler: the loop connections of
    `BOLT_ASYNC_ORM_ON_LOOP`, or a shared pool such as django-vpg's.
-3. Native routes in a release, and `bolt-native-abi` on crates.io.
+3. `bolt-native-abi` on crates.io. Native routes are in a release since 0.14.0.
 4. An OpenAPI entry and an access-log line for a native route.
 5. A way for a native handler to decline a request, so that it can hand a value
    it does not know back to the Python route.
 
 ## Risks
 
-- **Native routes are unreleased.** They are on the master branch of Django-Bolt
-  since 2026-11-08. The `plan` tier does not depend on them.
+- **Native routes are new.** Django-Bolt released them in 0.14.0, on
+  2026-12-13. `bolt-native-abi` is not on crates.io, so the executor takes it
+  from the repository of Django-Bolt. The `plan` tier does not depend on them.
 - **The native tier mirrors Django-Bolt.** Request parsing and error texts are
-  copied from one commit. Release 0.13.0 and master already differ in the text
+  copied from one commit. Releases 0.13.0 and 0.14.0 already differ in the text
   of a 422. The parity tests catch a drift, but someone must run them against
   each new Django-Bolt.
-- **Django-Bolt is moving the same way.** `BOLT_ASYNC_ORM_ON_LOOP` (master) sends
+- **Django-Bolt is moving the same way.** `BOLT_ASYNC_ORM_ON_LOOP` (0.14.0) sends
   the query from Rust. If Django-Bolt later caches the SQL itself, the `plan`
   tier loses most of its value.
 - **A small audience today:** projects on Django-Bolt with a hot read route.

@@ -139,7 +139,7 @@ def main() -> None:
         raise SystemExit(f"{bad} request(s) failed or were not 2xx. The numbers of this run are not valid.")
 
     version = subprocess.run(["oha", "--version"], capture_output=True, text=True, check=True).stdout.strip()
-    facts = run.conditions(args, run.offered(), plain=False, prepared=False)
+    facts = run.conditions(args, native=False, plain=False, prepared=False)
     facts["load"] = (
         f"{version} in the server's container, on CPUs {args.load_cpus or 'any'}, {args.connections} connections, "
         f"a fixed rate with latency correction; for each rate a 5 s warm-up and {args.seconds} s measured"

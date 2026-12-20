@@ -1,24 +1,39 @@
 #!/usr/bin/env bash
 # Run a command inside the dev container with one of its Python environments.
 #
-#   scripts/in-container released pytest      django-bolt from PyPI, Python tiers only
-#   scripts/in-container master pytest        django-bolt master, every tier
+#   scripts/in-container released pytest      the newest tested django-bolt, every tier
+#   scripts/in-container minimum pytest       the oldest supported django-bolt, Python tiers only
 #
-# The `master` environment builds the native executor first. The build output
-# is in a volume, so only the first build is slow.
+# The `released` environment builds the native executor first. The build
+# output is in a volume, so only the first build is slow. A command that needs
+# no executor, such as a formatter, sets QUICKSET_NO_EXECUTOR=1 to skip it.
 set -euo pipefail
 
-environment="${1:?usage: scripts/in-container <released|master> <command...>}"
+environment="${1:?usage: scripts/in-container <released|minimum> <command...>}"
 shift
+
+# An image from before a change of versions would run the tests on another
+# django-bolt, and they could still pass. So the image must be the one that
+# docker/Dockerfile describes. Each pair is a variable of the image and the
+# argument of the Dockerfile that sets it.
+dockerfile="$(dirname "$0")/../docker/Dockerfile"
+for pair in BOLT_RELEASED_VERSION:BOLT_RELEASED_VERSION BOLT_MINIMUM_VERSION:BOLT_MINIMUM_VERSION RUSTUP_TOOLCHAIN:RUST_VERSION; do
+    variable="${pair%%:*}"
+    wanted="$(sed -n "s/^ARG ${pair##*:}=//p" "${dockerfile}")"
+    if [ "${!variable:-}" != "${wanted}" ]; then
+        echo "This image has ${variable}=${!variable:-nothing}, and docker/Dockerfile asks for ${wanted}. Run 'make build'." >&2
+        exit 2
+    fi
+done
 
 export VIRTUAL_ENV="/opt/venvs/${environment}"
 if [ ! -d "${VIRTUAL_ENV}" ]; then
-    echo "Unknown environment '${environment}'. Use 'released' or 'master'." >&2
+    echo "Unknown environment '${environment}'. Use 'released' or 'minimum'." >&2
     exit 2
 fi
 export PATH="${VIRTUAL_ENV}/bin:${PATH}"
 
-if [ "${environment}" = "master" ] && [ -f native/Cargo.toml ]; then
+if [ "${environment}" = "released" ] && [ -z "${QUICKSET_NO_EXECUTOR:-}" ] && [ -f native/Cargo.toml ]; then
     # --uv: a uv virtual environment has no pip.
     (cd native && maturin develop --release --uv --quiet)
 fi

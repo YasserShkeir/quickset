@@ -131,7 +131,7 @@ def main() -> None:
         savings.append(cpu["bolt"] - cpu["plan"])
     summary["saving_us_per_request"] = spread(savings)
 
-    facts = run.conditions(args, run.offered(), plain=False, prepared=False)
+    facts = run.conditions(args, native=False, plain=False, prepared=False)
     facts["load"] = (
         f"wrk in the server's container, on CPUs {args.load_cpus or 'any'}, {args.threads} threads, "
         f"{args.connections} connections; in each of {args.processes} fresh processes for each variant, "

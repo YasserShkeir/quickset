@@ -32,6 +32,6 @@ DATABASES = {
     }
 }
 
-# `make test-master-loop` runs the tests with Django-Bolt reading on its event
+# `make test-released-loop` runs the tests with Django-Bolt reading on its event
 # loop. The plan tier then uses the event loop too.
 BOLT_ASYNC_ORM_ON_LOOP = os.environ.get("QUICKSET_TEST_ON_LOOP") == "1"

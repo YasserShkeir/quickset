@@ -25,7 +25,7 @@ $ curl "http://127.0.0.1:8000/articles?min_score=95"
 [{"id":95,"title":"Article 95","score":95},{"id":97,"title":"Article 97","score":97},...]
 
 $ curl "http://127.0.0.1:8000/articles?min_score=abc"
-{"detail":"Query parameter 'min_score': Invalid integer 'abc': invalid digit found in string"}
+{"detail":"Query parameter 'min_score': Invalid integer 'abc': expected a whole number such as 42 or -7"}
 ```
 
 The second answer is Django-Bolt's own: on the plan tier, Django-Bolt still

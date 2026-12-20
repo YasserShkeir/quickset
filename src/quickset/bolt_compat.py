@@ -43,7 +43,7 @@ def check_native_route_allowed(
     if not has_native_routes(api):
         raise NotEligible(
             "bolt-no-native-routes",
-            "this django-bolt has no native routes; they are on its master branch, after release 0.13.0",
+            "this django-bolt has no native routes; they came in django-bolt 0.14.0",
         )
 
     if options.get("status_code") not in (None, 200):
@@ -125,8 +125,7 @@ def loop_reader() -> Any:
     Rust on a connection of its event loop, and no thread waits for the
     database. It runs its own fixed statements this way (the user of a
     request), through ``async_orm.fetch``. The plan tier uses the same
-    function. The setting and the function are on the master branch of
-    Django-Bolt only.
+    function. The setting and the function came in Django-Bolt 0.14.0.
     """
     if not getattr(settings, "BOLT_ASYNC_ORM_ON_LOOP", False):
         return None

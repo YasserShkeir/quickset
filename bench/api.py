@@ -8,11 +8,12 @@ Each workload has the same query and the same response on every variant:
     The same function on the plan tier of quickset.
 ``/native/...``
     The same function on the native tier of quickset. Only where Django-Bolt
-    has native routes, which today is its master branch.
+    has native routes, which is from 0.14.0, and the executor is installed.
 """
 
 from __future__ import annotations
 
+import importlib.util
 from collections.abc import Callable
 from typing import Any
 
@@ -26,7 +27,13 @@ from tests.routes import ArticleOut
 
 api = BoltAPI()
 plan = Quickset(api, tier="plan")
-native = Quickset(api, tier="native") if has_native_routes(api) else None
+# The executor has no wheel yet, so a Django-Bolt with native routes can be
+# installed without it. The native routes are declared only where both are.
+native = (
+    Quickset(api, tier="native")
+    if has_native_routes(api) and importlib.util.find_spec("quickset_native")
+    else None
+)
 
 
 def serve(path: str, fn: Callable[..., Any]) -> None:

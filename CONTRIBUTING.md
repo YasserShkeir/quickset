@@ -15,8 +15,8 @@ route and say why.
 Everything runs in Docker. Nothing is installed on the host.
 
 ```bash
-make build     # once: builds the image, and compiles django-bolt from source (10 to 15 minutes)
-make test      # every test, on the released django-bolt and on its master branch
+make build     # once: builds the image (a few minutes)
+make test      # every test, on the oldest django-bolt that is supported and on the newest that is tested
 make lint      # ruff, the format check, mypy, cargo fmt and clippy
 make format    # format the Python and the Rust code
 ```
@@ -38,6 +38,7 @@ make format    # format the Python and the Rust code
 
 - One change in each pull request, with `make test` and `make lint` passing.
 - Add a line to `CHANGELOG.md` under "Unreleased" for anything a user can notice.
-- If the change follows a new commit of django-bolt's master branch, update the
-  commit in `docker/Dockerfile`, `native/Cargo.toml`, `.github/workflows/ci.yml`
-  and `docs/TESTING.md` together.
+- If the change follows a new release of django-bolt, update its version in
+  `docker/Dockerfile` and `.github/workflows/ci.yml`, the commit of that release
+  in `native/Cargo.toml` and `.github/workflows/ci.yml`, and `docs/TESTING.md`,
+  together. Then build the image again with `make build`.

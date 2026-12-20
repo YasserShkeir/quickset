@@ -42,7 +42,7 @@ body:
     id: versions
     attributes:
       label: Versions
-      description: quickset, django-bolt (a release, or the commit of master), Django, Python, PostgreSQL
-      placeholder: quickset 0.1.0, django-bolt 0.13.0, Django 6.1, Python 3.13, PostgreSQL 17
+      description: quickset, django-bolt, Django, Python, PostgreSQL
+      placeholder: quickset 0.1.2, django-bolt 0.14.0, Django 6.1, Python 3.13, PostgreSQL 17
     validations:
       required: true

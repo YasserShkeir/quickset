@@ -16,10 +16,15 @@ permissions:
   contents: read
 
 env:
-  # Keep these three in step with docker/Dockerfile and docs/TESTING.md.
+  # Keep these in step with docker/Dockerfile, native/Cargo.toml and docs/TESTING.md.
   RUST_VERSION: "1.99.1"
-  BOLT_RELEASED_VERSION: "0.13.0"
-  BOLT_MASTER_REF: f42ed9e45250bf4de31aa117683aed0558c3991e
+  # The newest django-bolt that quickset is tested with, and the oldest that it supports.
+  BOLT_RELEASED_VERSION: "0.14.0"
+  BOLT_MINIMUM_VERSION: "0.13.0"
+  # The commit of django-bolt that the last job builds from source. It is the
+  # commit of release 0.14.0. A later commit of the master branch can be put
+  # here to try a change before its release.
+  BOLT_MASTER_REF: d337df99fdb852c6bb215bb65cc167624e51584c
   # Where tests/project/settings.py finds the database of the `postgres` service.
   QUICKSET_DB_HOST: 127.0.0.1
   TEST_REQUIREMENTS: >-
@@ -63,17 +68,19 @@ jobs:
       - run: cargo clippy --release -- -D warnings
       - run: cargo test --release
 
-  test-released:
-    name: Test (Python ${{ matrix.python }}, Django ${{ matrix.django }}, django-bolt from PyPI)
+  test-python-tiers:
+    name: Test (Python ${{ matrix.python }}, Django ${{ matrix.django }}, django-bolt ${{ matrix.bolt }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { python: "3.12", django: "5.2" }
-          - { python: "3.13", django: "6.0" }
-          - { python: "3.13", django: "6.1" }
-          - { python: "3.14", django: "6.1" }
+          - { python: "3.12", django: "5.2", bolt: "from PyPI" }
+          - { python: "3.13", django: "6.0", bolt: "from PyPI" }
+          - { python: "3.13", django: "6.1", bolt: "from PyPI" }
+          - { python: "3.14", django: "6.1", bolt: "from PyPI" }
+          # The oldest Python, Django and django-bolt that quickset supports, together.
+          - { python: "3.12", django: "5.2", bolt: "the oldest supported", minimum: true }
     services:
       postgres:
         image: postgres:17-alpine
@@ -94,10 +101,83 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - name: Install
-        run: pip install "Django~=${{ matrix.django }}.0" "django-bolt==${BOLT_RELEASED_VERSION}" ${TEST_REQUIREMENTS}
-      # The Python tiers. The tests of the native tier are skipped here.
+        run: pip install "Django~=${{ matrix.django }}.0" "django-bolt==${BOLT_VERSION}" ${TEST_REQUIREMENTS}
+        env:
+          BOLT_VERSION: ${{ matrix.minimum && env.BOLT_MINIMUM_VERSION || env.BOLT_RELEASED_VERSION }}
+      # The Python tiers. The native executor is not installed, so the tests
+      # of the native tier are skipped here.
       - run: pytest
 
+  test-every-tier:
+    name: Test (django-bolt from PyPI, every tier)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: quickset
+          POSTGRES_PASSWORD: quickset
+          POSTGRES_DB: quickset
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U quickset"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Install the Rust toolchain
+        run: |
+          rustup toolchain install "${RUST_VERSION}" --profile minimal
+          rustup default "${RUST_VERSION}"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native
+      - name: Install django-bolt, the test requirements and the native executor
+        run: |
+          pip install "django-bolt==${BOLT_RELEASED_VERSION}" "Django~=6.1.0" ${TEST_REQUIREMENTS}
+          pip install ./native
+      - name: Every tier
+        run: pytest
+      - name: Every tier, with reads on Django-Bolt's event loop
+        run: pytest
+        env:
+          QUICKSET_TEST_ON_LOOP: "1"
+      # A pooler in transaction mode gives each transaction any server
+      # connection. The tests run through PgBouncer twice: one that keeps
+      # prepared statements, and one that keeps none, with
+      # DISABLE_SERVER_SIDE_CURSORS as Django's documentation asks for it.
+      - name: Install PgBouncer
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q pgbouncer
+          sudo systemctl stop pgbouncer || true
+      - name: Every tier, through PgBouncer that keeps prepared statements
+        run: |
+          scripts/pgbouncer 6440 200
+          pytest
+        env:
+          QUICKSET_DB_PORT: "6440"
+          QUICKSET_DB_NAME: through_pgbouncer
+          QUICKSET_TEST_KEEPDB: "1"
+      - name: Every tier, through PgBouncer that keeps no prepared statements
+        run: |
+          scripts/pgbouncer 6441 0
+          pytest
+        env:
+          QUICKSET_DB_PORT: "6441"
+          QUICKSET_DB_NAME: through_pgbouncer_plain
+          QUICKSET_TEST_KEEPDB: "1"
+          QUICKSET_TEST_POOLER: "1"
+
+  # Django-Bolt built from source, at the commit BOLT_MASTER_REF. The branch
+  # rule of this repository requires a check with this name, so it runs what
+  # the job above runs. The executor is the one built for the release.
   test-master:
     name: Test (django-bolt master, every tier)
     runs-on: ubuntu-latest

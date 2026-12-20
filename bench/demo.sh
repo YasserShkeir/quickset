@@ -3,7 +3,7 @@
 #
 #   scripts/bench-demo            records it, as docs/assets/demo.cast
 #
-# It needs django-bolt's master branch: the server runs with event-loop reads
+# It needs django-bolt 0.14.0 or later: the server runs with event-loop reads
 # on, so `/bolt/list` is Django-Bolt's best own path, `/plan/list` is the plan
 # tier on the event loop, and `/native/list` is the native tier.
 set -euo pipefail
@@ -38,7 +38,7 @@ trap 'kill $! 2>/dev/null' EXIT
 until curl -sf "${URL}/bolt/detail/1" > /dev/null; do sleep 0.2; done
 for tier in bolt plan native; do curl -s "${URL}/${tier}/list?min_score=10" > /dev/null; done
 
-say "One Django-Bolt server (master branch, one process). One route, declared three ways."
+say "One Django-Bolt server (one process). One route, declared three ways."
 run "python bench/manage.py quickset check | grep list"
 say "Plain Django-Bolt, with its event-loop reads:"
 run "wrk -t2 -c64 -d3s '${URL}/bolt/list?min_score=10' | grep Requests/sec"

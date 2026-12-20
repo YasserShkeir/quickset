@@ -6,10 +6,15 @@ draws the charts (`bench/chart.py`) and the diagrams of the README
 (`bench/diagrams.py`) in `docs/assets/`. Every figure in them comes from the
 JSON file. The tables under "Results" are a copy of `latest.md`.
 
-`make bench-released` runs the same script on the django-bolt that PyPI has.
-That Django-Bolt has no native routes and no event-loop reads, so two variants
-run: plain Django-Bolt, and the plan tier on a thread. It writes
-`bench/results/released.json` and `released.md`.
+`make bench-released` runs only the two variants that every supported
+django-bolt can serve: plain Django-Bolt, and the plan tier on a thread. It
+writes `bench/results/released.json` and `released.md`.
+
+**The results in this document are from 2 to 9 December 2026.** Django-Bolt
+0.14.0, of 13 December, released native routes and event-loop reads. Before
+it, `make bench` ran on a commit of Django-Bolt's master branch, and every
+other run on release 0.13.0. The tests run on 0.14.0 now, and so does every
+`make bench` target. A run on 0.14.0 is not in this document yet.
 
 `make bench-django` measures Django alone, with no Django-Bolt, next to the
 django-bolt that PyPI has: the same three queries as plain Django views
@@ -33,7 +38,7 @@ Each workload is one query with one response, served five ways by the same serve
 | Variant | What serves the route |
 | --- | --- |
 | Django-Bolt | A plain handler that returns the QuerySet, as the Django-Bolt documentation writes it. |
-| Django-Bolt, reads on its event loop | The same, with `BOLT_ASYNC_ORM_ON_LOOP = True`: Rust sends the query, so no thread waits for the database. Master branch only. |
+| Django-Bolt, reads on its event loop | The same, with `BOLT_ASYNC_ORM_ON_LOOP = True`: Rust sends the query, so no thread waits for the database. Django-Bolt 0.14.0 or later. |
 | quickset, plan tier | The recorded statement, on Django's connection, on a thread. |
 | quickset, plan tier, reads on the event loop | The recorded statement, sent through the same event-loop path. |
 | quickset, native tier | The recorded statement, from the Rust executor. No Python runs for the request. |
@@ -119,7 +124,7 @@ variant and stops unless the bodies are byte for byte the same.
 | quickset, plan tier, reads on the event loop | 23,689 | 23,298 to 24,277 | 7.16x | 2.53 ms | 4.72 ms | 42 µs |
 <!-- results:end -->
 
-## On the released Django-Bolt
+## On Django-Bolt 0.13.0
 
 <!-- released:start -->
 | Condition | Value |
@@ -344,7 +349,8 @@ has Django-Bolt slower with prepared statements on one row. Requests per second:
 The difference changes its sign between the two runs, on two of the three
 routes. For Django-Bolt, and for the plan tier on it, this machine cannot show
 what a prepared statement changes. The second run is
-`scripts/bench released --output prepared-check --variants bolt,bolt-prepared`.
+`scripts/bench released --output prepared-check --variants bolt,bolt-prepared`,
+which was on django-bolt 0.13.0 then.
 
 ## Where the time of one request goes
 
@@ -489,10 +495,11 @@ vary: that shows how much one process can answer, not the latency below that.
   Django-Bolt on the 10-row route, 1.4 times on 100 rows and 1.8 times on one row. The
   saving is the SQL that Django no longer builds: about 154 µs of CPU for a
   request on the 10-row route.
-- **On the released django-bolt 0.13.0**, the same path answers
+- **On django-bolt 0.13.0**, the same path answers
   2.0 times the requests on the 10-row route,
-  1.6 times on 100 rows and 1.8 times on one row. This is
-  what `pip install django-quickset` gives today, with no other change.
+  1.6 times on 100 rows and 1.8 times on one row. This was
+  what `pip install django-quickset` gave before Django-Bolt 0.14.0, with no
+  other change.
 - **The plan tier on the event loop** answers 5.0 times the requests on the
   10-row route and 7.2 times on one row. It is 3.5 times Django-Bolt's own
   event-loop reads on the 10-row route, so the two changes add up: no thread
@@ -514,7 +521,7 @@ vary: that shows how much one process can answer, not the latency below that.
   595 against 558 on 100 rows, 341 against 336 on one row. The work of these routes is
   in the ORM, and Django-Bolt does that work as Django does. What it adds here
   is that requests overlap while they wait for the database.
-- **The plan tier against Django alone.** With the Django-Bolt from PyPI, the
+- **The plan tier against Django alone.** With django-bolt 0.13.0, the
   plan tier answered 5,499 requests a second on the 10-row route. That is
   2.9 times Django alone, from two runs of the same day in which Django-Bolt
   answered 2,745 and 2,743. A request costs 226 µs of CPU, where Django alone

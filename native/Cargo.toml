@@ -13,8 +13,9 @@ crate-type = ["cdylib"]
 
 [dependencies]
 # The C ABI of Django-Bolt native routes. It is not on crates.io yet, so it is
-# taken from the same commit of django-bolt that docker/Dockerfile builds.
-bolt-native-abi = { git = "https://github.com/dj-bolt/django-bolt", rev = "f42ed9e45250bf4de31aa117683aed0558c3991e" }
+# taken from the commit of the django-bolt release that docker/Dockerfile
+# installs (the tag v0.14.0).
+bolt-native-abi = { git = "https://github.com/dj-bolt/django-bolt", rev = "d337df99fdb852c6bb215bb65cc167624e51584c" }
 bytes = "1"
 deadpool-postgres = "0.14"
 futures-util = { version = "0.3", default-features = false }

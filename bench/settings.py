@@ -17,7 +17,7 @@ BOLT_API = ["bench.api:api"]
 ALLOWED_HOSTS = ["*"]
 
 # Django-Bolt's own way to keep a thread out of the wait for the database. It
-# is on its master branch only. The benchmark measures plain Django-Bolt and
+# came in Django-Bolt 0.14.0. The benchmark measures plain Django-Bolt and
 # the plan tier of quickset with it off and with it on.
 BOLT_ASYNC_ORM_ON_LOOP = os.environ.get("BENCH_ASYNC_ORM_ON_LOOP") == "1"
 

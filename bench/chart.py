@@ -135,8 +135,12 @@ def how_it_ran(results: dict) -> tuple[str, str]:
 
 
 def on_master(results: dict) -> bool:
-    """Return whether the run was made on the master branch of Django-Bolt, and not on a release."""
-    return "(master)" in results["conditions"]["django-bolt"]
+    """Return whether the run was made on a build of Django-Bolt from source, and not on a release.
+
+    Before release 0.14.0 that was its master branch, and the report said "(master)".
+    """
+    label = results["conditions"]["django-bolt"]
+    return "(master)" in label or "(built from source)" in label
 
 
 def chart(results: dict, workload: str, metric: Metric) -> str:

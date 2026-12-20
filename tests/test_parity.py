@@ -216,8 +216,8 @@ def test_a_renamed_struct_uses_its_wire_names(
 ) -> None:
     if not bolt_reads_renamed_structs:
         # django-bolt 0.13.0 answers 500 for a QuerySet with a Struct that
-        # renames a field. Its master branch reads the rows. The plan tier
-        # keys the rows by the wire names, as master does.
+        # renames a field. From 0.14.0 it reads the rows. The plan tier keys
+        # the rows by the wire names, as 0.14.0 does.
         assert clients[Tier.ORM].get("/renamed").status_code == 500
         assert set(json.loads(clients[Tier.PLAN].get("/renamed").content)[0]) == {
             "id",

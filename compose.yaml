@@ -1,7 +1,7 @@
 # Local test environment for quickset. Nothing is published on a host port,
 # so it cannot collide with another Postgres on this machine.
 #
-#   make build     build the image (once; it compiles django-bolt from source)
+#   make build     build the image (once, and again when docker/Dockerfile changes)
 #   make test      run every test in both environments
 #   make bench     run the benchmark
 #   make clean     remove the containers, the volumes and the image
