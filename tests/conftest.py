@@ -116,6 +116,6 @@ def clients(quicksets: dict[Tier, Quickset]) -> Iterator[dict[Tier, TestClient]]
 def bolt_reads_renamed_structs() -> bool:
     """Whether this django-bolt returns the rows of a QuerySet for a Struct that renames a field.
 
-    Release 0.13.0 does not. The master branch does, and it also has native routes.
+    Release 0.13.0 does not. From 0.14.0 it does, and that release also has native routes.
     """
     return has_native_routes(BoltAPI())

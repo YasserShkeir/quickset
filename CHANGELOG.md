@@ -7,6 +7,15 @@ minor version may change the API.
 
 ## [Unreleased]
 
+### Changed
+
+- The event-loop form of the `plan` tier and the `native` tier now run on a
+  release of Django-Bolt: 0.14.0, of 2026-12-13, has `BOLT_ASYNC_ORM_ON_LOOP`
+  and native routes. quickset is tested on django-bolt 0.14.0 from PyPI, every
+  tier, and on 0.13.0, the Python tiers. The executor is still built from
+  `native/`, now against the commit of release 0.14.0.
+- `quickset check` names that release when a django-bolt has no native routes.
+
 ## [0.1.2] - 2026-12-09
 
 ### Added

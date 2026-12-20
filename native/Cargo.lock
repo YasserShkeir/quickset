@@ -37,7 +37,7 @@ dependencies = [
 [[package]]
 name = "bolt-native-abi"
 version = "0.1.0"
-source = "git+https://github.com/dj-bolt/django-bolt?rev=f42ed9e45250bf4de31aa117683aed0558c3991e#f42ed9e45250bf4de31aa117683aed0558c3991e"
+source = "git+https://github.com/dj-bolt/django-bolt?rev=d337df99fdb852c6bb215bb65cc167624e51584c#d337df99fdb852c6bb215bb65cc167624e51584c"
 
 [[package]]
 name = "bumpalo"

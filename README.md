@@ -7,9 +7,9 @@
 Serve a Django-Bolt read route from SQL that is captured once, on Django's
 own connection or from a Rust executor, with the same response as before.
 
-> **Status: alpha (0.1).** The `plan` tier works with the Django-Bolt that PyPI
-> has. Its event-loop form and the `native` tier need Django-Bolt's master
-> branch. The table under "Install" has the details.
+> **Status: alpha (0.1).** The `plan` tier works with Django-Bolt 0.13.0 or
+> later. Its event-loop form and the `native` tier need Django-Bolt 0.14.0 or
+> later. The table under "Install" has the details.
 
 ```python
 from django_bolt import BoltAPI
@@ -45,13 +45,12 @@ What you get depends on your Django-Bolt:
 
 | With | You get |
 | --- | --- |
-| django-bolt 0.13.0, the release on PyPI | The `plan` tier, on threads. On a 10-row route it answered 5,499 requests a second where Django-Bolt answered 2,745. |
-| django-bolt's master branch, and `BOLT_ASYNC_ORM_ON_LOOP = True` | The `plan` tier on the event loop |
-| django-bolt's master branch, and the executor built from this repository | The `native` tier |
+| django-bolt 0.13.0 or later | The `plan` tier, on threads. On a 10-row route with django-bolt 0.13.0 it answered 5,499 requests a second where Django-Bolt answered 2,745. |
+| django-bolt 0.14.0 or later, and `BOLT_ASYNC_ORM_ON_LOOP = True` | The `plan` tier on the event loop |
+| django-bolt 0.14.0 or later, and the executor built from this repository | The `native` tier |
 
-The executor of the `native` tier has no wheel yet, because Django-Bolt has
-not released native routes. Build it from this repository. It needs a Rust
-toolchain, which building django-bolt's master branch needs as well:
+The executor of the `native` tier has no wheel yet. Build it from this
+repository, which needs a Rust toolchain:
 
 ```bash
 pip install "quickset-native @ git+https://github.com/YasserShkeir/quickset#subdirectory=native"
@@ -149,8 +148,8 @@ More detail, and the reason for each check: [docs/DESIGN.md](docs/DESIGN.md).
 | Tier | What it does | Needs |
 | --- | --- | --- |
 | `orm` | Django builds the query for each request. This is plain Django-Bolt. | nothing |
-| `plan` | Runs the recorded statement on a connection of Django: on a thread, or on Django-Bolt's event loop when the project sets `BOLT_ASYNC_ORM_ON_LOOP`. Validation, JSON, authentication, logs and OpenAPI are unchanged. | django-bolt 0.13.0 or later; the event loop needs master |
-| `native` | Runs the recorded statement from Rust and writes the JSON there. No Python runs for the request. | django-bolt master, PostgreSQL, a public route |
+| `plan` | Runs the recorded statement on a connection of Django: on a thread, or on Django-Bolt's event loop when the project sets `BOLT_ASYNC_ORM_ON_LOOP`. Validation, JSON, authentication, logs and OpenAPI are unchanged. | django-bolt 0.13.0 or later; the event loop needs 0.14.0 |
+| `native` | Runs the recorded statement from Rust and writes the JSON there. No Python runs for the request. | django-bolt 0.14.0 or later, PostgreSQL, a public route |
 
 The default is `plan`. `native` is opt-in: `Quickset(api, tier="native")`, or
 `tier="native"` on one route. `require="plan"` makes a route fail at startup
@@ -172,13 +171,13 @@ GET /search                              orm     blog.api.search
 
 <p align="center"><img src="docs/assets/demo.gif" width="880" alt="A terminal recording. One Django-Bolt server on its master branch serves one route three ways. wrk measures plain Django-Bolt with event-loop reads at about 4,300 requests a second, the plan tier of quickset at about 17,000 and the native tier at about 63,000. Then curl and sha256sum show that all three return the same bytes."></p>
 
-The recording is `bench/demo.sh`, as it ran: one server, single runs of three
-seconds. The tables below are the medians of five runs of eight seconds each,
+The recording is `bench/demo.sh`, as it ran on 2 December 2026 on Django-Bolt's
+master branch: one server, single runs of three seconds. The tables below are the medians of five runs of eight seconds each,
 so their figures are a little lower.
 
 <!-- benchmark:start -->
 Requests per second, and the server's CPU time for one request, on
-Django-Bolt's master branch:
+Django-Bolt's master branch of 2 December 2026, before its release 0.14.0:
 
 | Served by | 10 rows | 100 rows | 1 row by its key |
 | --- | ---: | ---: | ---: |
@@ -192,8 +191,7 @@ Django-Bolt's master branch:
 <!-- benchmark:end -->
 
 <!-- released:start -->
-On django-bolt 0.13.0, the release that PyPI has, where the `plan` tier runs on
-threads:
+On django-bolt 0.13.0, where the `plan` tier runs on threads:
 
 | Served by | 10 rows | 100 rows | 1 row by its key |
 | --- | ---: | ---: | ---: |
@@ -211,7 +209,7 @@ on gunicorn, the fastest of three setups, next to Django-Bolt in the same run:
 | Django-Bolt 0.13.0 | 2,743 (419 µs) | 1,960 (595 µs) | 3,387 (341 µs) |
 <!-- django:end -->
 
-So with what PyPI has today, one process answers 1,875 requests a second on
+So with django-bolt 0.13.0, one process answered 1,875 requests a second on
 the 10-row route with Django alone, 2,743 with Django-Bolt, and 5,499 with
 quickset on top. Django alone scales by adding worker processes, and so do the
 others: read the tables as what one process does, and what a request costs.
@@ -223,16 +221,19 @@ conditions and how to read them are in
 [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
 Readers asked three more questions, and
-[docs/BENCHMARKS.md](docs/BENCHMARKS.md) has the answers. Where the time goes:
+[docs/BENCHMARKS.md](docs/BENCHMARKS.md) has the answers, measured on
+9 December 2026 with django-bolt 0.13.0. Where the time goes:
 building and compiling the QuerySet, with Django's evaluation around it, is
 about 180 µs of CPU for one 10-row read, which the plan tier does not spend.
 The saving held in every one of five fresh server processes. And at a steady
 1,000 requests a second, far below the limit, the latency is the same: the
 saving shows as spare CPU, and near the limit of one process.
 
-Run it yourself: `make build`, then `make bench` for the first table,
-`make bench-released` for the second and `make bench-django` for the third. With fewer than 11 CPUs in Docker, the
-benchmark runs without pinning the CPUs, and says so.
+Run it yourself: `make build`, then `make bench` for the variants of the first
+table, `make bench-released` for those of the second and `make bench-django`
+for the third. They run on the django-bolt that the image installs, which is
+0.14.0 now. With fewer than 11 CPUs in Docker, the benchmark runs without
+pinning the CPUs, and says so.
 
 ## What a route must be
 
@@ -294,10 +295,10 @@ answers 500, and so does Django-Bolt.
 Everything runs in Docker. Nothing is installed on the host, and no port is published.
 
 ```bash
-make build            # once: builds the image and compiles django-bolt from source (10 to 15 minutes)
-make test             # every test: released django-bolt, its master branch, and master with reads on the event loop
-make bench            # the benchmark, on django-bolt's master branch
-make bench-released   # the benchmark, on django-bolt from PyPI
+make build            # once: builds the image (a few minutes)
+make test             # every test: the oldest django-bolt that is supported, the newest that is tested, and that one with reads on the event loop
+make bench            # the benchmark: the five variants of the first table, on django-bolt from PyPI
+make bench-released   # only plain Django-Bolt and the plan tier on threads
 make bench-django     # Django alone, on gunicorn and uvicorn, next to django-bolt from PyPI
 ```
 

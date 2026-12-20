@@ -1,14 +1,14 @@
 """Measure plain Django-Bolt against the plan and the native tier of quickset.
 
-    make bench                      (in the dev container, master environment)
-    make bench-released             (the same, on django-bolt from PyPI)
+    make bench                      (in the dev container: every variant)
+    make bench-released             (only plain Django-Bolt and the plan tier on threads)
     make bench-django               (plain Django on gunicorn and uvicorn, next to Django-Bolt)
     make bench-prepared             (prepared statements in PostgreSQL, off and on, next to quickset)
     python bench/run.py --seconds 8 --connections 64
 
-A variant runs only where it can be served. A release of Django-Bolt without
-native routes and event-loop reads gets two: plain Django-Bolt, and the plan
-tier. The plain Django variants (bench/plain_django.py) run when asked for
+A variant runs only where it can be served. A Django-Bolt without native routes
+and event-loop reads (a release before 0.14.0) gets two: plain Django-Bolt, and
+the plan tier. The plain Django variants (bench/plain_django.py) run when asked for
 with --variants, because they answer another question: what Django-Bolt gives
 over Django alone. So do the variants that prepare their statements in
 PostgreSQL: they show what a prepared statement saves, and what it does not.
@@ -72,13 +72,17 @@ class Variant:
     prefix: str
     # Environment of the server process for this variant.
     env: tuple[tuple[str, str], ...] = ()
-    # What the variant needs beyond a release of Django-Bolt: NATIVE, LOOP or PLAIN.
+    # What the variant needs beyond plain Django-Bolt and the plan tier on threads: NATIVE, LOOP or PLAIN.
     needs: str = ""
     # The program that serves it: one of the keys of SERVERS.
     server: str = "runbolt"
 
 
-NATIVE, LOOP, PLAIN = "native routes", "event-loop reads", "gunicorn and uvicorn"
+NATIVE, LOOP, PLAIN = (
+    "native routes with the executor of quickset",
+    "event-loop reads",
+    "gunicorn and uvicorn",
+)
 ON_LOOP = (("BENCH_ASYNC_ORM_ON_LOOP", "1"),)
 # Plain Django: its own settings, with no Django-Bolt and no quickset in them.
 PLAIN_DJANGO = (("DJANGO_SETTINGS_MODULE", "bench.plain_settings"),)
@@ -166,10 +170,11 @@ SERVERS = {
 
 
 def offered() -> set[str]:
-    """Return what this environment has beyond a release of Django-Bolt.
+    """Return what this environment can serve beyond plain Django-Bolt and the plan tier on threads.
 
-    That is native routes and event-loop reads, which are on its master
-    branch, and the servers that the plain Django variants need.
+    That is native routes and event-loop reads, which came in Django-Bolt
+    0.14.0, and the servers that the plain Django variants need. A native
+    route also needs the executor of quickset, which is installed apart.
     """
     from django_bolt import BoltAPI
 
@@ -178,7 +183,7 @@ def offered() -> set[str]:
     features = set()
     if all(importlib.util.find_spec(module) for module in ("gunicorn", "uvicorn")):
         features.add(PLAIN)
-    if has_native_routes(BoltAPI):
+    if has_native_routes(BoltAPI) and importlib.util.find_spec("quickset_native"):
         features.add(NATIVE)
     try:
         from django_bolt import async_orm
@@ -435,7 +440,8 @@ def settings_of(args: argparse.Namespace) -> dict[str, int | bool]:
 # The report
 
 
-def conditions(args: argparse.Namespace, features: set[str], plain: bool, prepared: bool) -> dict[str, str]:
+def conditions(args: argparse.Namespace, native: bool, plain: bool, prepared: bool) -> dict[str, str]:
+    """Return how the run was made. ``native``, ``plain`` and ``prepared`` say which kinds of variant ran."""
     import django
     import msgspec
     import psycopg
@@ -445,20 +451,28 @@ def conditions(args: argparse.Namespace, features: set[str], plain: bool, prepar
 
         return version(package)
 
+    def bolt_version() -> str:
+        from importlib.metadata import distribution
+
+        found = distribution("django-bolt")
+        # An installer writes direct_url.json for a build from a path or from
+        # a repository, and not for a release from a package index.
+        origin = found.read_text("direct_url.json")
+        if origin is None:
+            return f"{found.version} (from PyPI)"
+        commit = json.loads(origin).get("vcs_info", {}).get("commit_id", "")
+        return f"{found.version}{' at ' + commit[:12] if commit else ''} (built from source)"
+
     return {
         "date": datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%d %H:%M UTC"),
         "machine": f"{platform.machine()}, {os.cpu_count()} CPUs visible, {platform.system()} {platform.release()}",
         "python": platform.python_version(),
         "django": django.get_version(),
-        "django-bolt": (
-            f"{version_of('django-bolt')} at {os.environ.get('BOLT_MASTER_REF', 'unknown')[:12]} (master)"
-            if features & {NATIVE, LOOP}
-            else f"{version_of('django-bolt')} (the release on PyPI)"
-        ),
+        "django-bolt": bolt_version(),
         "msgspec": msgspec.__version__,
         "psycopg": psycopg.__version__,
         "server": f"1 process for each variant, on CPUs {args.server_cpus or 'any'}; Django-Bolt with runbolt"
-        + ("; native executor with 2 threads and 8 connections" if NATIVE in features else "")
+        + ("; native executor with 2 threads and 8 connections" if native else "")
         + (
             f"; plain Django with gunicorn {version_of('gunicorn')} and uvicorn {version_of('uvicorn')}, "
             "no middleware, a connection that stays open (a pool for the async views)"
@@ -590,7 +604,7 @@ def main() -> None:
 
     facts = conditions(
         args,
-        features,
+        native=any(variant.needs == NATIVE for variant in variants),
         plain=any(variant.needs == PLAIN for variant in variants),
         prepared=any(set(PREPARED) <= set(variant.env) for variant in variants),
     )

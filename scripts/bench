@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # Run the benchmark in the dev container.
 #
-#   scripts/bench master                      every variant, on django-bolt master
-#   scripts/bench released --output released  what a release of django-bolt can serve
+#   scripts/bench released                    every variant, on the newest tested django-bolt
+#   scripts/bench minimum --output minimum    the Python tiers, on the oldest supported django-bolt
 #
 # With 11 CPUs or more in Docker, the server, the load generator and the
 # database each get their own (compose.bench.yaml). With fewer, nothing is
 # pinned: the benchmark still runs, and its figures are less steady.
 set -euo pipefail
 
-environment="${1:?usage: scripts/bench <released|master> [arguments of bench/run.py]}"
+environment="${1:?usage: scripts/bench <released|minimum> [arguments of bench/run.py]}"
 shift
 
 cpus="$(docker info --format '{{.NCPU}}')"

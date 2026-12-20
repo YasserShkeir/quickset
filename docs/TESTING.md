@@ -4,10 +4,10 @@ Everything runs in Docker, so the host needs only Docker and `make`.
 Nothing is published on a host port.
 
 ```bash
-make build           # once: builds the image, and compiles django-bolt from source (10 to 15 minutes)
+make build           # once: builds the image; a few minutes
 make test            # every test, in all three runs (see below)
 make bench           # the benchmark and its charts; about 15 minutes
-make bench-released  # the benchmark on django-bolt from PyPI; about 5 minutes
+make bench-released  # only plain Django-Bolt and the plan tier on threads; about 5 minutes
 make bench-django    # Django alone, next to django-bolt from PyPI; about 10 minutes
 make bench-prepared  # prepared statements in PostgreSQL, off and on, next to the plan tier; about 20 minutes
 make bench-stages    # where the time of one 10-row read goes, stage by stage, with no HTTP; about 2 minutes
@@ -19,34 +19,41 @@ make shell           # a shell in the container
 make clean           # remove the containers, the volumes and the image
 ```
 
-Pass arguments to pytest with `ARGS`: `make test-master ARGS="tests/test_parity.py -k fuzz"`.
+Pass arguments to pytest with `ARGS`: `make test-released ARGS="tests/test_parity.py -k fuzz"`.
 
 ## Three runs, one image
 
-The image has two Python environments, because quickset must work with the
-Django-Bolt that people can install today and with the one that has native routes.
+The image has two Python environments, both with django-bolt from PyPI,
+because quickset must work with the oldest Django-Bolt that it supports, which
+has no native routes, and with the newest one.
 
 | Run | django-bolt | Tiers that can run | Command | Tests |
 | --- | --- | --- | --- | --- |
-| `released` | 0.13.0 from PyPI | `orm`, `plan` | `make test-released` | 322 pass, 26 skip |
-| `master` | built from the pinned commit `f42ed9e` (2026-11-29) | `orm`, `plan`, `native` | `make test-master` | 347 pass, 1 skips |
-| `master`, reads on the event loop | the same, with `BOLT_ASYNC_ORM_ON_LOOP = True` | the same; the `plan` tier reads on the event loop | `make test-master-loop` | 348 pass |
+| `minimum` | 0.13.0 from PyPI, the oldest that is supported | `orm`, `plan` | `make test-minimum` | 322 pass, 26 skip |
+| `released` | 0.14.0 from PyPI, with the executor built from `native/` | `orm`, `plan`, `native` | `make test-released` | 347 pass, 1 skip |
+| `released`, reads on the event loop | the same, with `BOLT_ASYNC_ORM_ON_LOOP = True` | the same; the `plan` tier reads on the event loop | `make test-released-loop` | 348 pass |
 
-`make test` runs all three. The counts are from 2026-12-09.
+`make test` runs all three. The counts are from 2026-12-20.
 
-CI runs the `master` tests twice more, through PgBouncer in transaction mode
+When a version in `docker/Dockerfile` changes, build the image again with
+`make build`. `scripts/in-container` stops when the image and
+`docker/Dockerfile` disagree, so that an old image cannot run the tests on
+another django-bolt.
+
+CI runs the `released` tests twice more, through PgBouncer in transaction mode
 (`scripts/pgbouncer`, PgBouncer 1.25 on the runner): once through a PgBouncer
 that keeps prepared statements (`max_prepared_statements = 200`), and once
 through one that keeps none, with `DISABLE_SERVER_SIDE_CURSORS` on the
 database, as Django's documentation asks for transaction pooling. The test
 database is kept at the end of those runs (`QUICKSET_TEST_KEEPDB`): PgBouncer
-keeps server connections to it, so it cannot be dropped. On 2026-12-09: 347
-pass and 1 skip, then 346 pass and 2 skip.
+keeps server connections to it, so it cannot be dropped. On 2026-12-20, on
+django-bolt 0.14.0: 347 pass and 1 skip, then 346 pass and 2 skip.
 
 The versions are arguments at the top of `docker/Dockerfile`. `native/Cargo.toml`
-takes `bolt-native-abi` from the same commit: change both together.
+takes `bolt-native-abi` from the commit of the release that the `released`
+environment installs: change both together.
 
-`scripts/in-container master ...` compiles the native executor first
+`scripts/in-container released ...` compiles the native executor first
 (`maturin develop --release`). The build output is in a Docker volume, so only
 the first build is slow.
 
@@ -65,7 +72,7 @@ pass `--server-cpus` and `--load-cpus` to `bench/run.py`.
 | `tests/test_capture.py` | The statements and ranges of a plan, where each parameter is bound, column descriptions, and the values that Django treats in a way of its own (an escaped string, the empty string) | PostgreSQL |
 | `tests/test_tiers.py` | The tier of each route in `tests/routes.py`, `tier=`, `require=`, the setting, and that the plan tier really reads on the event loop | PostgreSQL |
 | `tests/test_parity.py` | **Every tier answers a request with the same bytes** | PostgreSQL |
-| `tests/test_native.py` | When a route may be native; the executor without a server; its JSON against msgspec | `master` |
+| `tests/test_native.py` | When a route may be native; the executor without a server; its JSON against msgspec | `released` |
 | `tests/test_command.py` | `manage.py quickset check` | PostgreSQL |
 | `native/src/*.rs` | Request parsing and JSON writers, as Rust unit tests | `cargo test` |
 
@@ -109,8 +116,8 @@ the parity test pick it up.
 
 - Other databases than PostgreSQL. The plan tier does not depend on PostgreSQL,
   but nothing here runs it elsewhere.
-- Django 5.2 and 6.0, and Python 3.12 and 3.14. The image has Django 6.1 and
-  Python 3.13.
+- Django 5.2 and 6.0, and Python 3.12 and 3.14, in the image: it has Django 6.1
+  and Python 3.13. CI runs the Python tiers on the others.
 - `runbolt --processes N` with more than one process, except in the benchmark,
   which uses one.
 - TLS to the database: the native tier refuses it.
@@ -124,13 +131,17 @@ the parity test pick it up.
 | --- | --- |
 | Lint | `ruff check`, `ruff format --check` and `mypy`, as `make lint` does |
 | Rust | `cargo fmt --check`, `cargo clippy` and the unit tests of the executor |
-| Test, django-bolt from PyPI | The Python tiers, on Python 3.12 with Django 5.2, Python 3.13 with Django 6.0 and 6.1, and Python 3.14 with Django 6.1 |
-| Test, django-bolt master | Every tier, on Python 3.13 and Django 6.1, once on threads and once with reads on the event loop |
+| Test, django-bolt from PyPI | The Python tiers on django-bolt 0.14.0, on Python 3.12 with Django 5.2, Python 3.13 with Django 6.0 and 6.1, and Python 3.14 with Django 6.1 |
+| Test, django-bolt the oldest supported | The Python tiers on django-bolt 0.13.0, with Python 3.12 and Django 5.2, the oldest of each |
+| Test, django-bolt from PyPI, every tier | Every tier on django-bolt 0.14.0 with the executor, on Python 3.13 and Django 6.1: on threads, with reads on the event loop, and twice through PgBouncer |
+| Test, django-bolt master | What the job above runs, on django-bolt built from source at a pinned commit. The branch rule of the repository requires a check with this name. The commit is the one of release 0.14.0. A later commit of the master branch can be put there to try a change before its release. |
 
 The versions that `pyproject.toml` declares are the ones in this table. The
-commit of django-bolt's master branch is written in four places, which change
-together: `docker/Dockerfile`, `native/Cargo.toml`, `.github/workflows/ci.yml`
-and the table at the top of this document.
+version of django-bolt is written in `docker/Dockerfile` and in
+`.github/workflows/ci.yml`. The commit of that release is written in
+`native/Cargo.toml`, and the commit of the master job in
+`.github/workflows/ci.yml`. They change together, with the table at the top of
+this document.
 
 `.github/workflows/publish.yml` releases a version when a tag such as `v0.1.0`
 is pushed. It runs the jobs above first, checks that the tag is the version of

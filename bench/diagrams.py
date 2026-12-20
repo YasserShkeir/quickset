@@ -316,7 +316,7 @@ def request_path(results: dict) -> str:
         text(
             MARGIN,
             826,
-            "Event-loop reads (BOLT_ASYNC_ORM_ON_LOOP) and the native tier need Django-Bolt's master branch.",
+            "Event-loop reads (BOLT_ASYNC_ORM_ON_LOOP) and the native tier need Django-Bolt 0.14.0 or later.",
             size=18,
             fill=MUTED,
         ),

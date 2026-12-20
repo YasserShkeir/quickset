@@ -178,7 +178,7 @@ The statement runs in one of two ways:
   `connections[alias].cursor()`, so Django's instrumentation, transactions and
   test database all apply. Bolt runs it on its ORM thread pool.
 - **On Django-Bolt's event loop**, when the project sets
-  `BOLT_ASYNC_ORM_ON_LOOP = True` (master branch). The handler is `async` and
+  `BOLT_ASYNC_ORM_ON_LOOP = True` (Django-Bolt 0.14.0 or later). The handler is `async` and
   sends the statement with `django_bolt.async_orm.fetch`, the function that
   Django-Bolt uses for its own fixed statements, such as loading the user of a
   request. Rust sends the query on a pipelined connection that Django opened,
@@ -263,7 +263,7 @@ These are real, and `quickset check` prints the first one whenever a route is na
   statement inside a transaction that it rolls back, so it works through any
   of them. CI runs every tier through PgBouncer 1.25 both ways.
 - django-bolt **0.13.0** answers 500 for a QuerySet whose Struct renames a field
-  (`rename="camel"`). Its master branch returns the rows. The plan tier returns
+  (`rename="camel"`). From 0.14.0 it returns the rows. The plan tier returns
   the rows on both.
 
 ## Layout

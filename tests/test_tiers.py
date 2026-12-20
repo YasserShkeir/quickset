@@ -133,7 +133,7 @@ def test_declared_routes_can_be_listed(quicksets: dict[Tier, Quickset]) -> None:
 
 
 def test_with_reads_on_the_event_loop_the_plan_tier_reads_there_too(clients, monkeypatch) -> None:
-    """`make test-master-loop`: the statement of a plan goes out on Django-Bolt's event loop."""
+    """`make test-released-loop`: the statement of a plan goes out on Django-Bolt's event loop."""
     if not settings.BOLT_ASYNC_ORM_ON_LOOP:
         pytest.skip("BOLT_ASYNC_ORM_ON_LOOP is off in this run")
     from django_bolt import async_orm

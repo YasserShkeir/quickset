@@ -2,22 +2,24 @@
 #
 # Development and test image for quickset.
 #
-# One image holds the whole test matrix, as two Python environments:
+# One image holds the whole test matrix, as two Python environments. Both take
+# django-bolt from PyPI:
 #
-#   /opt/venvs/released   django-bolt from PyPI. It has no native routes, so
-#                         only the Python tiers can run here.
-#   /opt/venvs/master     django-bolt built from a pinned commit of master.
+#   /opt/venvs/released   the newest django-bolt that quickset is tested with.
 #                         It has native routes, so every tier can run here.
+#   /opt/venvs/minimum    the oldest django-bolt that quickset supports. It
+#                         has no native routes, so only the Python tiers can
+#                         run here.
 #
 # The Rust toolchain stays in the image because the native executor of
 # quickset is compiled inside the container (see scripts/in-container).
 
 FROM python:3.13-slim
 
-# Keep these three in step with docs/TESTING.md.
+# Keep these three in step with .github/workflows/ci.yml and docs/TESTING.md.
 ARG RUST_VERSION=1.99.1
-ARG BOLT_RELEASED_VERSION=0.13.0
-ARG BOLT_MASTER_REF=f42ed9e45250bf4de31aa117683aed0558c3991e
+ARG BOLT_RELEASED_VERSION=0.14.0
+ARG BOLT_MINIMUM_VERSION=0.13.0
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -30,10 +32,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     CARGO_HOME=/opt/cargo \
     RUSTUP_TOOLCHAIN=${RUST_VERSION} \
     BOLT_RELEASED_VERSION=${BOLT_RELEASED_VERSION} \
-    BOLT_MASTER_REF=${BOLT_MASTER_REF} \
+    BOLT_MINIMUM_VERSION=${BOLT_MINIMUM_VERSION} \
     PATH=/opt/cargo/bin:${PATH}
 
-# build-essential and cmake: django-bolt compiles C code (aws-lc, zstd, mimalloc).
+# build-essential and cmake: the native executor and oha link and compile C code.
 # wrk: the load generator of the benchmark.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
@@ -51,33 +53,18 @@ COPY requirements-test.txt /opt/requirements-test.txt
 
 RUN uv venv --python /usr/local/bin/python3 /opt/venvs/released \
     && uv pip install --python /opt/venvs/released/bin/python \
-        -r /opt/requirements-test.txt "django-bolt==${BOLT_RELEASED_VERSION}"
+        -r /opt/requirements-test.txt "django-bolt==${BOLT_RELEASED_VERSION}" \
+    && uv venv --python /usr/local/bin/python3 /opt/venvs/minimum \
+    && uv pip install --python /opt/venvs/minimum/bin/python \
+        -r /opt/requirements-test.txt "django-bolt==${BOLT_MINIMUM_VERSION}"
 
-# Build django-bolt from the pinned commit. The clone, the Cargo target folder
-# and the registry are removed in the same layer, so the layer keeps only the
-# installed wheel.
-RUN uv venv --python /usr/local/bin/python3 /opt/venvs/master \
-    && uv pip install --python /opt/venvs/master/bin/python -r /opt/requirements-test.txt \
-    && mkdir /tmp/bolt && cd /tmp/bolt \
-    && git init -q \
-    && git remote add origin https://github.com/dj-bolt/django-bolt.git \
-    && git fetch -q --depth 1 origin "${BOLT_MASTER_REF}" \
-    && git checkout -q FETCH_HEAD \
-    && CARGO_BUILD_JOBS=6 maturin build --release \
-        --interpreter /opt/venvs/master/bin/python --out /tmp/wheels \
-    && uv pip install --python /opt/venvs/master/bin/python /tmp/wheels/*.whl \
-    && cd / \
-    && rm -rf /tmp/bolt /tmp/wheels "${CARGO_HOME}/registry" "${CARGO_HOME}/git"
-
-# For `make lint`. They are added last, so that a change here does not build
-# django-bolt again.
+# For `make lint`.
 RUN rustup component add rustfmt clippy
 
-# The servers that the benchmark runs plain Django on. Also added after
-# django-bolt, for the same reason.
+# The servers that the benchmark runs plain Django on.
 COPY requirements-bench.txt /opt/requirements-bench.txt
 RUN uv pip install --python /opt/venvs/released/bin/python -r /opt/requirements-bench.txt \
-    && uv pip install --python /opt/venvs/master/bin/python -r /opt/requirements-bench.txt
+    && uv pip install --python /opt/venvs/minimum/bin/python -r /opt/requirements-bench.txt
 
 # oha: a load generator that holds a fixed request rate, for the latency at a
 # steady load (`make bench-latency`). wrk sends requests as fast as it can.
