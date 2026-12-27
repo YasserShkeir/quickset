@@ -7,7 +7,45 @@ minor version may change the API.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-27
+
+### Security
+
+- A route whose query uses a custom or third-party field, lookup or expression
+  could be served from a recorded statement that is wrong for other requests,
+  with no error. Every version from 0.1.0 to 0.2.0 is affected, on the `plan`
+  and `native` tiers. A lookup that reads the current tenant kept the tenant of
+  the capture, so a request could get the rows of another tenant. With
+  django-phonenumber-field, a number that the field rewrites found no row.
+  quickset now watches the Python code that runs while Django builds the query,
+  and a route that runs other code stays on the `orm` tier. `quickset check`
+  names the function. Jacob Walls asked the question that found this.
+- A route that read request state from an attribute, such as
+  `filter(tenant=connection.tenant)` or an attribute of a `threading.local`,
+  kept the value of the capture for every request. Only constants of a module,
+  a class or the settings are accepted now.
+- A module-level `Q` that held a lazy value or a list kept the value of the
+  capture. It is refused now. Use a tuple for a constant.
+- A `str` parameter used as a JSON key, `KeyTextTransform(key, "data")`, found
+  other rows for a key that looks like a number. A parameter may now go only to
+  the expressions that the tests compare with Django: `Q`, `Value`, `When`,
+  `SearchQuery` and an operand of `F()`.
+
+  All of these affect 0.1.0 to 0.2.0. If you cannot upgrade, set `tier="orm"` on
+  each route that does one of them.
+
 ### Changed
+
+- A lookup of Django must be on a list, and each one on it is compared with
+  Django in the tests. Lookups of `django.contrib.postgres`, other than
+  full-text search, and of GeoDjango now keep a route on the `orm` tier.
+- A query that depends on the active language, and a function with a decorator
+  that runs code of its own, stay on the `orm` tier.
+
+### Fixed
+
+- A route function behind `functools.lru_cache` raised `TypeError` when it was
+  declared. It is now served on the `orm` tier.
 
 - The benchmark of the README is a run on django-bolt 0.14.0 from PyPI, on
   machines of GitHub Actions, where anyone can read the log. The workflow
@@ -126,7 +164,8 @@ The first release.
 - The `QUICKSET` setting: `TIER`, `MAX_CASES`, `NATIVE_POOL_SIZE`,
   `NATIVE_WORKER_THREADS`, `NATIVE_ALLOW_CONNECTION_RECEIVERS`.
 
-[Unreleased]: https://github.com/YasserShkeir/quickset/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/YasserShkeir/quickset/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/YasserShkeir/quickset/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/YasserShkeir/quickset/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/YasserShkeir/quickset/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/YasserShkeir/quickset/compare/v0.1.0...v0.1.1

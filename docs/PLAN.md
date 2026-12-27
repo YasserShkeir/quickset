@@ -38,10 +38,13 @@ Each is open to change.
   115 µs), and it changes nothing else about the route. The native tier is for
   the busiest public routes: it needs no Python at all, so one process uses
   several cores.
-- **Fail closed.** A route that quickset cannot prove safe stays an ordinary
+- **Fail closed.** A route that fails a check stays an ordinary
   Django-Bolt route, and says why.
 - **Sample tracing over SQL analysis.** Django itself decides what the SQL is.
   quickset compares runs and never parses a statement.
+- **Only Django's own code.** The query of a route may run no other code, and its
+  lookups are on a list that the tests compare with Django. Samples find where a
+  value is bound. They do not decide whether code can be trusted.
 - **A narrow purity rule.** Custom managers and helper calls are refused, because
   either can read the clock or the current request.
 
@@ -50,7 +53,7 @@ Each is open to change.
 In order. Each item is small enough to finish and test on its own.
 
 1. **`manage.py quickset verify`.** Send generated requests to each tier of every
-   route and compare the bytes, as `tests/parity.py` does. It lets a project prove
+   route and compare the bytes, as `tests/parity.py` does. It lets a project check
    parity on its own data before it switches a route on.
 2. **Pagination.** `limit` and `offset` parameters with bounds, added by quickset
    as `LIMIT $n OFFSET $m`. Today a slice with a parameter is not eligible,

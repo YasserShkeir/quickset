@@ -17,12 +17,17 @@ samples are chosen to be the values that Django treats in a way of its own:
 both ends of every range of an ``int`` (see :mod:`quickset.plan`), strings
 with the characters that an escape changes, and the empty string.
 
+Samples find where a value goes. They cannot vouch for code that nobody has
+read, so every run is watched, and a route whose query runs code from outside
+Django is refused (see :mod:`quickset.watch`).
+
 See :mod:`quickset.plan` for why one route can have several statements.
 """
 
 from __future__ import annotations
 
 import datetime
+import inspect
 import itertools
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -52,6 +57,7 @@ from .plan import (
 from .purity import check_pure
 from .querysets import NotAQuerySet, call_route_function, select_columns
 from .shape import Shape
+from .watch import Watcher
 
 # An int far outside every column type, for a range with no limit.
 _FAR = 10**30
@@ -94,6 +100,7 @@ class _Tracer:
     def __init__(self, fn: Callable[..., Any], shape: Shape) -> None:
         self._fn = fn
         self._shape = shape
+        self._watcher = Watcher(getattr(inspect.unwrap(fn), "__code__", None))
         self._connection: BaseDatabaseWrapper | None = None
         self.alias: str | None = None
         self.columns: tuple[Column, ...] | None = None
@@ -104,14 +111,18 @@ class _Tracer:
 
     def trace(self, values: Values) -> _Trace:
         try:
-            queryset = select_columns(call_route_function(self._fn, (), values), self._shape)
+            with self._watcher.watching():
+                queryset = select_columns(call_route_function(self._fn, (), values), self._shape)
             compiler = queryset.query.get_compiler(connection=self._connection_for(queryset))
             try:
-                sql, args = compiler.as_sql()
+                with self._watcher.watching():
+                    sql, args = compiler.as_sql()
             except EmptyResultSet:
                 return _Trace(None, ())
             if self.columns is None:
-                self.columns = _read_columns(compiler, queryset, self._shape)
+                # The converters that a field gives now are kept for every request.
+                with self._watcher.watching():
+                    self.columns = _read_columns(compiler, queryset, self._shape)
             return _Trace(sql, tuple(args))
         except NotEligible:
             raise

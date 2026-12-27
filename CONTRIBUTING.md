@@ -10,6 +10,9 @@ every tier. A change that could break this needs a test that would catch it.
 When quickset cannot show that a route keeps its answer, it must refuse the
 route and say why.
 
+A lookup that is not in `CHECKED_LOOKUPS` (`src/quickset/watch.py`) goes there
+only when `tests/test_lookups.py` compares it with Django.
+
 ## Setting up
 
 Everything runs in Docker. Nothing is installed on the host.
