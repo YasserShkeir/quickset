@@ -1,6 +1,6 @@
 """The request parameters of a route, read from the signature of its function.
 
-quickset handles the parameters whose value it can prove safe to bind into a
+quickset handles the parameters whose value it knows how to bind into a
 fixed SQL statement: a plain ``int``, ``str`` or ``bool``, from the path or
 the query string. Every other parameter makes the route ineligible for the
 plan tiers, so it stays a normal Django-Bolt route.

@@ -4,11 +4,9 @@ each parameter is bound."""
 from __future__ import annotations
 
 import typing
-from collections.abc import Iterator
 
 import pytest
 from django.contrib.postgres.search import SearchQuery, SearchVector
-from django.db import connections
 from django.db.models import CharField, Lookup
 from django.test.utils import register_lookup
 
@@ -17,6 +15,7 @@ from quickset.errors import NotEligible
 from quickset.params import read_params
 from quickset.plan import Plan
 from quickset.shape import read_shape
+from quickset.watch import Watcher
 from tests import routes
 from tests.project.models import Article
 from tests.routes import ArticleBrief
@@ -212,28 +211,6 @@ def test_the_sample_strings_show_a_value_that_is_derived_from_them() -> None:
     assert _str_samples(0) != _str_samples(1)
 
 
-@pytest.fixture
-def sqlite() -> Iterator[str]:
-    """A second database that is only compiled against. On SQLite, `iexact` is a LIKE."""
-    databases = connections.settings
-    databases["sqlite"] = {
-        **databases["default"],
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": ":memory:",
-        "HOST": "",
-        "PORT": "",
-        "USER": "",
-        "PASSWORD": "",
-        "OPTIONS": {},
-    }
-    try:
-        yield "sqlite"
-    finally:
-        del databases["sqlite"]
-        if hasattr(connections._connections, "sqlite"):
-            delattr(connections._connections, "sqlite")
-
-
 def any_case_on_sqlite(title: str) -> list[ArticleBrief]:
     return Article.objects.using("sqlite").filter(title__iexact=title)
 
@@ -274,7 +251,9 @@ def empty_is_null(title: str) -> list[ArticleBrief]:
     return Article.objects.filter(title__same_or_null=title)
 
 
-def test_a_statement_that_changes_for_the_empty_string_is_refused() -> None:
+def test_a_statement_that_changes_for_the_empty_string_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The samples must show it on their own, as they would for Django on Oracle.
+    monkeypatch.setattr(Watcher, "_judge", lambda self: None)
     with register_lookup(CharField, SameOrNull), pytest.raises(NotEligible) as refused:
         plan_of(empty_is_null)
     assert refused.value.reason.code == "value-dependent-sql"

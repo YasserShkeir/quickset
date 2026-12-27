@@ -9,8 +9,8 @@ A read handler in Django-Bolt returns a QuerySet. For each request, Django build
 that QuerySet again and compiles it to SQL again, and the SQL is almost always the
 same text. quickset runs the function a few times when the route is declared,
 records the SQL that Django writes, and then serves requests from the recorded
-statement. It does this only when it can show that the result is the same. When
-it cannot, the route stays an ordinary Django-Bolt route.
+statement. It does this only for a query that runs nothing but Django's own
+code, in ways that the tests compare with Django. Any other route stays an ordinary Django-Bolt route.
 
 ## The rule that everything follows
 
@@ -100,8 +100,9 @@ values, Django compiles each QuerySet, and the compiled statements are compared.
    and Django then writes `IS NULL`.
 
 This is sampling, and sampling is not a proof. It shows that the statement is
-the same for the values that were tried. The source check below is what keeps
-the set of things that can happen small enough for that to be worth something.
+the same for the values that were tried. The two checks below, of the source
+and of the code that runs, are what keep the set of things that can happen small
+enough for that to be worth something.
 
 ### Why a route can have several statements (`plan.py`)
 
@@ -158,7 +159,50 @@ value would pass for a constant. And only lazy QuerySet methods are accepted:
 `in_bulk()`, `prefetch_related()`, `iterator()`, `count()` and `get()` send
 queries of their own, so one recorded statement cannot stand for them.
 
-This is the trust boundary of quickset. It is deliberately narrow.
+## The code that runs (`watch.py`)
+
+The source of the function does not show everything. `filter(phone=q)` is pure
+to read, and it runs `get_prep_value` of the field and `as_sql` of the lookup.
+When those belong to the project or to a package, sampling is no help:
+
+- `PhoneNumberField` of django-phonenumber-field keeps text that is not a phone
+  number. A sample string is not one, so it came out unchanged, and the plan
+  bound every number unchanged too. Django would have normalised it.
+- A lookup that compares with the current tenant writes the same value in both
+  runs: the tenant of the capture. It passed for a constant.
+
+Versions up to 0.2.0 accepted both. Adding a sample for each such case has no
+end, as Jacob Walls pointed out on the Django Forum. So quickset does not try to
+know what other code does. It watches each sample run with a profiler
+(`sys.setprofile`), and refuses the route when:
+
+- a Python function runs that is not part of Django, the database driver or the
+  standard library (`unchecked-code`). This finds fields, lookups, transforms,
+  expressions, a default ordering, a decorator around the function, and a
+  patched method of Django, with no list of the places where code can hide;
+- a field, lookup or expression in the query has a method that a profiler can
+  miss, such as one behind `lru_cache` or one written in C;
+- Django reads the active language (`language`);
+- a lookup is not in `CHECKED_LOOKUPS` (`unchecked-lookup`).
+
+What counts is the code that runs, not the class. A field that only changes
+`pre_save` or a form widget is accepted. What a backend or a signal receiver
+does while a connection opens is not counted, because it writes no SQL of the
+query.
+
+`CHECKED_LOOKUPS` is short, and `tests/test_lookups.py` is why each name is on
+it: every lookup of every field of Django is captured, and each plan is compared
+with what Django compiles for about a hundred values that the capture never saw,
+on PostgreSQL and on SQLite. Lookups of `django.contrib.postgres` other than
+full-text search, and all of GeoDjango, are not on it yet.
+
+Limits of this check: it trusts Django's own code, in the versions that the
+tests run on. And it sees the code that runs for the samples. Django's code that
+calls into other code for some values only would be missed; no such case is
+known.
+
+The two checks together are the trust boundary of quickset. It is deliberately
+narrow.
 
 ## What the plan tier does for a request (`tiers.py`)
 
@@ -278,6 +322,7 @@ src/quickset/
     params.py         the request parameters, from the function signature
     shape.py          the response type: which Struct, one row or many
     purity.py         may this function be captured at all?
+    watch.py          which code ran while Django compiled it?
     capture.py        run it with samples, compare what Django compiled
     plan.py           Statement, Axis, Plan: the captured result
     querysets.py      how every tier calls the function and reads its QuerySet

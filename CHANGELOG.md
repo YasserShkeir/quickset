@@ -7,7 +7,30 @@ minor version may change the API.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-27
+
+### Security
+
+- A route whose query uses a custom or third-party field, lookup or expression
+  could be served from a recorded statement that is wrong for other requests,
+  with no error. Every version from 0.1.0 to 0.2.0 is affected, on the `plan`
+  and `native` tiers. A lookup that reads the current tenant kept the tenant of
+  the capture, so a request could get the rows of another tenant. With
+  django-phonenumber-field, a number that the field rewrites found no row.
+  Now a query may run only Django's own code. Any other route stays on the
+  `orm` tier, and `quickset check` names the function that ran.
+  Jacob Walls asked the question that found this.
+
+  If you cannot upgrade, set `tier="orm"` on each route whose query uses such a
+  field or lookup.
+
 ### Changed
+
+- A lookup of Django must be on a list, and each one on it is compared with
+  Django in the tests. Lookups of `django.contrib.postgres`, other than
+  full-text search, and of GeoDjango now keep a route on the `orm` tier.
+- A query that depends on the active language, and a function with a decorator
+  that runs code of its own, stay on the `orm` tier.
 
 - The benchmark of the README is a run on django-bolt 0.14.0 from PyPI, on
   machines of GitHub Actions, where anyone can read the log. The workflow
@@ -126,7 +149,8 @@ The first release.
 - The `QUICKSET` setting: `TIER`, `MAX_CASES`, `NATIVE_POOL_SIZE`,
   `NATIVE_WORKER_THREADS`, `NATIVE_ALLOW_CONNECTION_RECEIVERS`.
 
-[Unreleased]: https://github.com/YasserShkeir/quickset/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/YasserShkeir/quickset/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/YasserShkeir/quickset/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/YasserShkeir/quickset/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/YasserShkeir/quickset/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/YasserShkeir/quickset/compare/v0.1.0...v0.1.1

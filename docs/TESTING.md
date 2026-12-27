@@ -33,9 +33,9 @@ has no native routes, and with the newest one.
 
 | Run | django-bolt | Tiers that can run | Command | Tests |
 | --- | --- | --- | --- | --- |
-| `minimum` | 0.13.0 from PyPI, the oldest that is supported | `orm`, `plan` | `make test-minimum` | 322 pass, 28 skip |
-| `released` | 0.14.0 from PyPI, with the executor built from `native/` | `orm`, `plan`, `native` | `make test-released` | 349 pass, 1 skip |
-| `released`, reads on the event loop | the same, with `BOLT_ASYNC_ORM_ON_LOOP = True` | the same; the `plan` tier reads on the event loop | `make test-released-loop` | 350 pass |
+| `minimum` | 0.13.0 from PyPI, the oldest that is supported | `orm`, `plan` | `make test-minimum` | 391 pass, 28 skip |
+| `released` | 0.14.0 from PyPI, with the executor built from `native/` | `orm`, `plan`, `native` | `make test-released` | 418 pass, 1 skip |
+| `released`, reads on the event loop | the same, with `BOLT_ASYNC_ORM_ON_LOOP = True` | the same; the `plan` tier reads on the event loop | `make test-released-loop` | 419 pass |
 
 `make test` runs all three. The counts are from 2026-12-27.
 
@@ -73,6 +73,8 @@ pass `--server-cpus` and `--load-cpus` to `bench/run.py`.
 | --- | --- | --- |
 | `tests/test_params.py` | Which signatures are accepted, and the reason for each refusal | nothing |
 | `tests/test_purity.py` | Which functions may be captured: 11 accepted, 21 refused, each refusal with its reason | Django |
+| `tests/test_watch.py` | Fields, lookups, orderings, decorators and patches from outside Django: each one keeps the route on the `orm` tier | PostgreSQL |
+| `tests/test_lookups.py` | Every lookup of every field of Django, compared with Django for about a hundred values, on PostgreSQL and SQLite | PostgreSQL |
 | `tests/test_capture.py` | The statements and ranges of a plan, where each parameter is bound, column descriptions, and the values that Django treats in a way of its own (an escaped string, the empty string) | PostgreSQL |
 | `tests/test_tiers.py` | The tier of each route in `tests/routes.py`, `tier=`, `require=`, the setting, and that the plan tier really reads on the event loop | PostgreSQL |
 | `tests/test_parity.py` | **Every tier answers a request with the same bytes** | PostgreSQL |

@@ -9,7 +9,7 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
-from django.db import connection
+from django.db import connection, connections
 from django.test.utils import setup_databases, teardown_databases
 from django_bolt import BoltAPI
 from django_bolt.testing import TestClient
@@ -119,3 +119,25 @@ def bolt_reads_renamed_structs() -> bool:
     Release 0.13.0 does not. From 0.14.0 it does, and that release also has native routes.
     """
     return has_native_routes(BoltAPI())
+
+
+@pytest.fixture
+def sqlite() -> Iterator[str]:
+    """A second database that is only compiled against. On SQLite, `iexact` is a LIKE."""
+    databases = connections.settings
+    databases["sqlite"] = {
+        **databases["default"],
+        "ENGINE": "django.db.backends.sqlite3",
+        "NAME": ":memory:",
+        "HOST": "",
+        "PORT": "",
+        "USER": "",
+        "PASSWORD": "",
+        "OPTIONS": {},
+    }
+    try:
+        yield "sqlite"
+    finally:
+        del databases["sqlite"]
+        if hasattr(connections._connections, "sqlite"):
+            delattr(connections._connections, "sqlite")

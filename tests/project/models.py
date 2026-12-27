@@ -53,3 +53,39 @@ class Note(models.Model):
 
     class Meta:
         app_label = "project"
+
+
+class EveryField(models.Model):
+    """One field of each kind that Django has. Its queries are compiled, and never sent."""
+
+    big = models.BigIntegerField()
+    small = models.SmallIntegerField()
+    integer = models.IntegerField()
+    positive = models.PositiveIntegerField()
+    positive_big = models.PositiveBigIntegerField()
+    positive_small = models.PositiveSmallIntegerField()
+    boolean = models.BooleanField()
+    char = models.CharField(max_length=50)
+    text = models.TextField()
+    slug = models.SlugField()
+    email = models.EmailField()
+    url = models.URLField()
+    file = models.FileField()
+    path = models.FilePathField()
+    binary = models.BinaryField()
+    date = models.DateField()
+    moment = models.DateTimeField()
+    time = models.TimeField()
+    duration = models.DurationField()
+    decimal = models.DecimalField(max_digits=10, decimal_places=2)
+    float = models.FloatField()
+    ip = models.GenericIPAddressField()
+    uuid = models.UUIDField()
+    json = models.JSONField()
+    author = models.ForeignKey(Author, on_delete=models.CASCADE, related_name="+")
+    # A key that is text, so a relation is also compared with a string.
+    parent = models.ForeignKey("self", to_field="slug", on_delete=models.CASCADE, related_name="+")
+
+    class Meta:
+        app_label = "project"
+        managed = False

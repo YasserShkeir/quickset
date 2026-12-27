@@ -60,8 +60,8 @@ class Quickset:
             return Article.objects.filter(score__gte=min_score).order_by("id")
 
     The function is an ordinary Django-Bolt handler that returns a QuerySet.
-    quickset serves it from SQL captured once when it can prove that this
-    changes nothing, and leaves it to Django-Bolt when it cannot.
+    quickset serves it from SQL captured once when it passes every check, and
+    leaves it to Django-Bolt when it does not.
 
     ``tier`` is the highest tier that the routes may use: ``"orm"``,
     ``"plan"`` or ``"native"``. The default is the ``QUICKSET["TIER"]``

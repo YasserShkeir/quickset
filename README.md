@@ -72,13 +72,19 @@ Each request then runs the recorded statement:
 - on the **`plan` tier**, in Python, on a connection of Django;
 - on the **`native` tier**, in Rust, with no Python for the request.
 
-quickset does this only when it can show that the response stays the same:
-the same status, the same content type and the same bytes. When it cannot,
-the route is registered as a normal Django-Bolt route, and quickset says why.
+The response must stay the same: the same status, the same content type and
+the same bytes. So quickset does this only for queries that run Django's own
+code and nothing else, with lookups that its tests compare with Django. Any
+other route is registered as a normal Django-Bolt route, and quickset says why.
+This rests on checks and tests, not on a proof.
+
+> **Use 0.2.1 or later.** Versions 0.1.0 to 0.2.0 did not see the code of a
+> custom or third-party field or lookup, and could return wrong rows for a
+> route that filters with one ([CHANGELOG.md](CHANGELOG.md)).
 
 ## How it works
 
-<p align="center"><img src="docs/assets/how-it-works.svg" width="880" alt="Two phases. When the server starts, once for each route: check the code, run it twice with sample values, compare the SQL that Django wrote, and keep a plan. For each request: pick the case, bind the value, run the recorded SQL, and write the JSON. If a step cannot be proven safe, the route stays an ordinary Django-Bolt route."></p>
+<p align="center"><img src="docs/assets/how-it-works.svg" width="880" alt="Two phases. When the server starts, once for each route: check the code, run it twice with sample values, compare the SQL that Django wrote, and keep a plan. For each request: pick the case, bind the value, run the recorded SQL, and write the JSON. If a check fails, the route stays an ordinary Django-Bolt route."></p>
 
 Nothing parses SQL, and no Python is translated to Rust. Django writes the
 SQL, and quickset compares what it wrote.
@@ -107,6 +113,14 @@ run 2, min_score=32766
     ... WHERE ("project_article"."published" AND "project_article"."score" >= %s) ORDER BY 1 ASC
     %s = Int4(32766)
 ```
+
+Two values cannot stand for all of them when unknown code handles them. A
+field of a third-party package can rewrite some values, and a custom lookup can
+read the current tenant, and neither is visible in the function. So quickset
+watches which Python code runs while Django builds and compiles the query. If
+any of it is not Django's, the route is refused. A lookup of Django must also be
+on a [list](src/quickset/watch.py), and a test compares each one on that list
+with Django, for values that the runs never used.
 
 **3. Compare the SQL.** The text is the same, and the placeholder holds the
 sample of `min_score` in both runs. So that is where `min_score` is bound, with
@@ -227,6 +241,8 @@ A route reaches the `plan` tier when:
 - its function only builds a QuerySet from its parameters: no branch, no clock,
   no request state, no custom manager, no arithmetic on a parameter (see
   "Purity" in [docs/DESIGN.md](docs/DESIGN.md));
+- its query runs only Django's own code: no field or lookup, of the project or
+  of a package, that prepares a value or writes SQL itself;
 - the SQL does not depend on a value in a way quickset cannot reproduce
   (`icontains`, a slice with a parameter, a `__date` lookup).
 
@@ -242,6 +258,9 @@ Some common cases:
 | `filter(day=date.today())` | `orm` | The day would be frozen at startup. Use `Now()`, which the database evaluates for each query. |
 | `filter(tenant=current_tenant())` | `orm` | Request state. Every request would get the tenant of the capture. |
 | a custom manager, `Article.published.all()` | `orm` | A manager can hide a clock or request state. |
+| `filter(phone=q)` on the `PhoneNumberField` of django-phonenumber-field | `orm` | The field rewrites a valid number and keeps other text. That is code quickset has not checked. |
+| a custom lookup, transform or expression that has code | `orm` | It can read the clock or the current tenant, or treat one value differently. |
+| a field subclass that only changes saving or forms | `plan` | None of its code runs for a read. |
 | `filter(title__icontains=q)` | `orm`, for now | Django derives the bound value from `q`. |
 | `filter(title__iexact=q)` on SQLite or MySQL | `orm` | There the lookup is a LIKE, and Django escapes the value. On PostgreSQL the value is bound as it is, and the route qualifies. |
 | `filter(score__gte=min_score * 2)` | `orm` | Django must be given the parameter itself. `F("score") + step` is fine. |

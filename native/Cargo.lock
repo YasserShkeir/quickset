@@ -498,7 +498,7 @@ dependencies = [
 
 [[package]]
 name = "quickset-native"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "bolt-native-abi",
  "bytes",
