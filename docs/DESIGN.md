@@ -146,7 +146,16 @@ handler for its own analysis) and only this is allowed:
   `Count`, `Now`, ...);
 - use a parameter as a value: an argument of the ORM, or an operand of an ORM
   expression such as `F("score") + step`;
-- read a module-level constant of a plain immutable type.
+- read a constant of a plain immutable type that belongs to a module, a class or
+  the settings, or a module-level `Q` or expression that holds only such values.
+
+An attribute of any other object is refused: `connection.tenant` and an attribute
+of a `threading.local` are plain text to look at, and request state.
+
+A parameter may go to a QuerySet method, to `Q`, `Value`, `When` or `SearchQuery`,
+or stand beside `F()`. Tests compare those with Django. No other expression may
+take one: `KeyTextTransform(key, "data")` binds the number 0 for the key `"0"`,
+because PostgreSQL reads it as an index, and no sample shows that.
 
 Branches, loops, comparisons, f-strings, `await`, calls of anything else, custom
 managers and custom QuerySet classes are refused. For a time filter the answer is
@@ -179,27 +188,36 @@ know what other code does. It watches each sample run with a profiler
 - a Python function runs that is not part of Django, the database driver or the
   standard library (`unchecked-code`). This finds fields, lookups, transforms,
   expressions, a default ordering, a decorator around the function, and a
-  patched method of Django, with no list of the places where code can hide;
+  patched method of Django, wherever it is called from;
 - a field, lookup or expression in the query has a method that a profiler can
   miss, such as one behind `lru_cache` or one written in C;
+- a lazy value is evaluated (`lazy-value`). It can call a function written in C,
+  such as `ContextVar.get`, which looks the same whoever wrote the call;
 - Django reads the active language (`language`);
 - a lookup is not in `CHECKED_LOOKUPS` (`unchecked-lookup`).
 
 What counts is the code that runs, not the class. A field that only changes
-`pre_save` or a form widget is accepted. What a backend or a signal receiver
-does while a connection opens is not counted, because it writes no SQL of the
-query.
+`pre_save` or a form widget is accepted. What runs while a connection opens or a
+module is imported is not counted, because it writes no SQL of the query.
 
 `CHECKED_LOOKUPS` is short, and `tests/test_lookups.py` is why each name is on
-it: every lookup of every field of Django is captured, and each plan is compared
+it: every lookup of each field in the model `EveryField` is captured, and each plan is compared
 with what Django compiles for about a hundred values that the capture never saw,
 on PostgreSQL and on SQLite. Lookups of `django.contrib.postgres` other than
 full-text search, and all of GeoDjango, are not on it yet.
 
-Limits of this check: it trusts Django's own code, in the versions that the
-tests run on. And it sees the code that runs for the samples. Django's code that
-calls into other code for some values only would be missed; no such case is
-known.
+Limits of this check:
+
+- It trusts Django's own code, in the versions that the tests run on. A branch
+  in Django for one kind of value, which neither the samples nor the tests have,
+  would be missed. The JSON key above was one.
+- It sees Python code. A function written in C that Django calls is not seen,
+  except through a lazy value or as a method of a field, lookup or expression.
+- It sees the code that runs for the samples, not code that runs for other
+  values only.
+- A module constant that the program changes while it runs is frozen.
+
+So this is a set of checks and tests, and not a proof.
 
 The two checks together are the trust boundary of quickset. It is deliberately
 narrow.

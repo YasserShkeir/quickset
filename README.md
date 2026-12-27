@@ -78,9 +78,10 @@ code and nothing else, with lookups that its tests compare with Django. Any
 other route is registered as a normal Django-Bolt route, and quickset says why.
 This rests on checks and tests, not on a proof.
 
-> **Use 0.2.1 or later.** Versions 0.1.0 to 0.2.0 did not see the code of a
-> custom or third-party field or lookup, and could return wrong rows for a
-> route that filters with one ([CHANGELOG.md](CHANGELOG.md)).
+> **Use 0.2.1 or later.** Versions 0.1.0 to 0.2.0 could return wrong rows for a
+> route that filters with a custom or third-party field or lookup, that reads
+> request state from an attribute such as `connection.tenant`, or that uses a
+> parameter as a JSON key ([CHANGELOG.md](CHANGELOG.md)).
 
 ## How it works
 
@@ -118,7 +119,7 @@ Two values cannot stand for all of them when unknown code handles them. A
 field of a third-party package can rewrite some values, and a custom lookup can
 read the current tenant, and neither is visible in the function. So quickset
 watches which Python code runs while Django builds and compiles the query. If
-any of it is not Django's, the route is refused. A lookup of Django must also be
+it sees code that is not Django's, the route is refused. A lookup of Django must also be
 on a [list](src/quickset/watch.py), and a test compares each one on that list
 with Django, for values that the runs never used.
 
@@ -239,10 +240,13 @@ A route reaches the `plan` tier when:
 - its parameters are plain `int`, `str` or `bool`, from the path or the query;
 - its response is `list[Struct]` or `Struct`, with no nested Struct;
 - its function only builds a QuerySet from its parameters: no branch, no clock,
-  no request state, no custom manager, no arithmetic on a parameter (see
+  no request state, no custom manager, no arithmetic on a parameter, and no
+  parameter given to an expression other than `Q`, `Value`, `When` or
+  `SearchQuery` (see
   "Purity" in [docs/DESIGN.md](docs/DESIGN.md));
 - its query runs only Django's own code: no field or lookup, of the project or
-  of a package, that prepares a value or writes SQL itself;
+  of a package, that prepares a value, names a column type or writes SQL
+  itself;
 - the SQL does not depend on a value in a way quickset cannot reproduce
   (`icontains`, a slice with a parameter, a `__date` lookup).
 
@@ -257,6 +261,7 @@ Some common cases:
 | --- | --- | --- |
 | `filter(day=date.today())` | `orm` | The day would be frozen at startup. Use `Now()`, which the database evaluates for each query. |
 | `filter(tenant=current_tenant())` | `orm` | Request state. Every request would get the tenant of the capture. |
+| `filter(tenant=connection.tenant)` | `orm` | An attribute of an object can be request state. A constant of a module, a class or the settings is fine. |
 | a custom manager, `Article.published.all()` | `orm` | A manager can hide a clock or request state. |
 | `filter(phone=q)` on the `PhoneNumberField` of django-phonenumber-field | `orm` | The field rewrites a valid number and keeps other text. That is code quickset has not checked. |
 | a custom lookup, transform or expression that has code | `orm` | It can read the clock or the current tenant, or treat one value differently. |

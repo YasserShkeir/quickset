@@ -25,7 +25,9 @@ own analysis, and only this is allowed:
   expression such as ``F("score") + step``. Python arithmetic on a parameter
   is refused, and so is a value that a constructor builds from one
   (``date(year, 1, 1)``): Django must be given the parameter itself.
-* Read a module-level constant of a plain, immutable type.
+* Read a constant of a module, a class or the settings, of a plain, immutable
+  type. An attribute of another object, such as ``connection.tenant``, can
+  be state of the request.
 
 Anything else raises :class:`NotEligible`, and the route stays a normal
 Django-Bolt route.
@@ -44,7 +46,8 @@ from collections.abc import Callable, Collection
 from types import ModuleType
 from typing import Any, NoReturn
 
-from django.db.models import Manager, Model, QuerySet
+from django.conf import settings
+from django.db.models import Field, Manager, Model, Q, QuerySet, Value, When
 from django.db.models.manager import BaseManager
 
 from .errors import NotEligible
@@ -106,6 +109,13 @@ _PURE_CONSTRUCTORS = (
     uuid.UUID,
 )
 
+# What may be given a parameter directly. Each of them binds the value as it is,
+# and tests/test_lookups.py compares it with Django. Another class can do more:
+# KeyTextTransform(key, "data") reads the key "0" as the index 0 of an array.
+_TAKE_A_PARAMETER = (Q, Value, When)
+# By name: importing it needs psycopg, which a project on SQLite does not have.
+_SEARCH_QUERY = ("django.contrib.postgres.search", "SearchQuery")
+
 # What an expression of the function is.
 _VALUE = "value"  # a constant, a parameter, or a container of them
 _QUERYSET = "queryset"  # a lazy QuerySet
@@ -122,7 +132,10 @@ class _Checker:
         self._fn = fn
         self._params = frozenset(param_names)
         self._definition = _read_definition(fn)
-        closure = inspect.getclosurevars(fn)
+        try:
+            closure = inspect.getclosurevars(fn)
+        except TypeError as exc:  # not a Python function, such as one behind lru_cache
+            raise NotEligible("source-unavailable", f"{fn!r} is not a plain function: {exc}") from exc
         self._outer: dict[str, Any] = {**closure.builtins, **closure.globals, **closure.nonlocals}
         # The local names assigned so far, and what each one holds.
         self._locals: dict[str, str] = {}
@@ -215,6 +228,12 @@ class _Checker:
             self._require_stock(node, node.id, value)
             return _QUERYSET  # a module-level QuerySet, built once at import
         if _is_trusted_object(value):
+            if not _is_frozen(value):
+                self._refuse(
+                    node,
+                    f"{node.id}, a {type(value).__name__} that holds a value which can change, "
+                    "such as a list or a lazy object",
+                )
             return _EXPRESSION  # for example a module-level Q object
         self._require_plain(node, node.id, value)
         return _VALUE
@@ -241,7 +260,30 @@ class _Checker:
             self._refuse(
                 node, f"{ast.unparse(node.func)}() of a parameter, which Django must be given as it is"
             )
+        if kind == _EXPRESSION and not self._takes_a_parameter(node.func):
+            given = (*node.args, *(keyword.value for keyword in node.keywords))
+            if any(self._hands_over_param(argument) for argument in given):
+                self._refuse(
+                    node,
+                    f"{ast.unparse(node.func)}() with a parameter, which it can change; "
+                    "wrap the parameter in Value() where the database allows it",
+                )
         return kind
+
+    def _takes_a_parameter(self, func: ast.expr) -> bool:
+        if not self._is_outer_path(func):
+            return False
+        value = self._resolve(func)
+        name = (getattr(value, "__module__", None), getattr(value, "__qualname__", None))
+        return name == _SEARCH_QUERY or any(value is known for known in _TAKE_A_PARAMETER)
+
+    def _hands_over_param(self, node: ast.AST) -> bool:
+        """Return whether a call gets a parameter itself, and not what another call made of it."""
+        if isinstance(node, ast.Call | ast.BinOp | ast.UnaryOp):
+            return False  # checked where it stands
+        if isinstance(node, ast.Name):
+            return node.id in self._params or node.id in self._from_params
+        return any(self._hands_over_param(child) for child in ast.iter_child_nodes(node))
 
     def _callee(self, func: ast.expr) -> str:
         """Check what a call calls, and return what the call gives back."""
@@ -339,9 +381,16 @@ class _Checker:
         assert isinstance(node, ast.Attribute)
         owner = self._resolve(node.value)
         try:
-            return getattr(owner, node.attr)
+            value = getattr(owner, node.attr)
         except AttributeError:
             self._refuse(node, f"{ast.unparse(node)}, which does not exist when the route is declared")
+        if not _is_static_attribute(owner, node.attr, value):
+            self._refuse(
+                node,
+                f"{ast.unparse(node)}, an attribute of a {type(owner).__name__}, which can differ for "
+                "each request; only a constant of a module, of a class or of the settings is allowed",
+            )
+        return value
 
     def _outer_value(self, node: ast.AST, name: str) -> Any:
         if name not in self._outer:
@@ -405,6 +454,43 @@ def _is_pure_constructor(value: Any) -> bool:
 def _is_trusted_object(value: Any) -> bool:
     """Return whether ``value`` is an instance of an ORM class, such as a ``Q``."""
     return not isinstance(value, type | ModuleType) and _is_trusted_module_name(type(value).__module__)
+
+
+def _is_static_attribute(owner: Any, name: str, value: Any) -> bool:
+    """Return whether ``owner.name`` is a constant by nature: of a module, a class or the settings.
+
+    An attribute of any other object can be state of the request, such as
+    ``connection.tenant`` or an attribute of a ``threading.local``.
+    """
+    if owner is settings:
+        return True
+    if isinstance(owner, ModuleType):
+        return name in vars(owner)  # and not made by a __getattr__ of the module
+    if isinstance(owner, enum.Enum):
+        return name == "value"
+    if isinstance(owner, enum.EnumType) and isinstance(value, owner):
+        return True
+    # Not a property of a metaclass, or another descriptor that computes a value.
+    return isinstance(owner, type) and inspect.getattr_static(owner, name, None) is value
+
+
+def _is_frozen(value: Any) -> bool:
+    """Return whether an object of the ORM holds only values that cannot change.
+
+    ``Q(tenant=lazy(...))`` and ``Q(id__in=IDS)`` are built once, and Django
+    reads what they hold again for each request.
+    """
+    if isinstance(value, Q):
+        return all(
+            _is_plain(child[1]) or _is_frozen(child[1]) if isinstance(child, tuple) else _is_frozen(child)
+            for child in value.children
+        )
+    if isinstance(value, Field):
+        return True  # an output_field; quickset.watch sees its code
+    if not _is_trusted_object(value) or not hasattr(value, "_constructor_args"):
+        return False
+    args, kwargs = value._constructor_args
+    return all(_is_plain(item) or _is_frozen(item) for item in (*args, *kwargs.values()))
 
 
 def _is_plain(value: Any) -> bool:

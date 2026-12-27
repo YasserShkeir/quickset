@@ -72,9 +72,9 @@ pass `--server-cpus` and `--load-cpus` to `bench/run.py`.
 | File | What it checks | Needs |
 | --- | --- | --- |
 | `tests/test_params.py` | Which signatures are accepted, and the reason for each refusal | nothing |
-| `tests/test_purity.py` | Which functions may be captured: 11 accepted, 21 refused, each refusal with its reason | Django |
+| `tests/test_purity.py` | Which functions may be captured: 12 accepted, 32 refused, each refusal with its reason | Django |
 | `tests/test_watch.py` | Fields, lookups, orderings, decorators and patches from outside Django: each one keeps the route on the `orm` tier | PostgreSQL |
-| `tests/test_lookups.py` | Every lookup of every field of Django, compared with Django for about a hundred values, on PostgreSQL and SQLite | PostgreSQL |
+| `tests/test_lookups.py` | Every lookup of each field in the model `EveryField`, and each expression that may take a parameter, compared with Django for about a hundred values, on PostgreSQL and SQLite | PostgreSQL |
 | `tests/test_capture.py` | The statements and ranges of a plan, where each parameter is bound, column descriptions, and the values that Django treats in a way of its own (an escaped string, the empty string) | PostgreSQL |
 | `tests/test_tiers.py` | The tier of each route in `tests/routes.py`, `tier=`, `require=`, the setting, and that the plan tier really reads on the event loop | PostgreSQL |
 | `tests/test_parity.py` | **Every tier answers a request with the same bytes** | PostgreSQL |

@@ -7,13 +7,18 @@ SQL were captured once.
 from __future__ import annotations
 
 import datetime
+import functools
+import threading
+from types import SimpleNamespace
 
 import pytest
 from django.conf import settings
-from django.db import models
+from django.db import connection, models
 from django.db.models import Count, F, Q, Value
-from django.db.models.functions import Lower, Now
+from django.db.models.fields.json import KeyTextTransform
+from django.db.models.functions import Coalesce, Lower, Now
 from django.utils import timezone
+from django.utils.functional import lazy
 
 from quickset.errors import NotEligible
 from quickset.purity import check_pure
@@ -87,9 +92,25 @@ def arithmetic_on_constants():
     return Article.objects.all()[: PAGE_SIZE * 2]
 
 
+class Level(models.IntegerChoices):
+    LOW = 1
+
+
+class Limits:
+    TOP = 9
+
+
+FROZEN = Q(id__in=(1, 2)) & ~Q(title=Lower("slug")) | Q(rank=F("score") + 1)
+
+
+def constants_of_classes():
+    return Article.objects.filter(FROZEN, score=Limits.TOP, rank=Level.LOW).exclude(rank=Level.LOW.value)
+
+
 @pytest.mark.parametrize(
     ("fn", "params"),
     [
+        (constants_of_classes, []),
         (chain, ["min_score"]),
         (async_chain, ["slug"]),
         (expressions, ["score"]),
@@ -201,9 +222,86 @@ def builds_a_value_from_a_parameter(year: int):
     return Article.objects.filter(published_on__gte=datetime.date(year, 1, 1))
 
 
+def json_key(key: str):
+    # Django reads the key "0" as an index, and binds a number for it.
+    return Article.objects.annotate(v=KeyTextTransform(key, "extra")).filter(v__isnull=False)
+
+
+def json_key_through_a_local_name(key: str):
+    wanted = [key]
+    return Article.objects.annotate(v=Lower(Coalesce(*wanted, "title")))
+
+
+def method_of_an_expression(score: int):
+    return Article.objects.annotate(v=F("score").bitand(score))
+
+
+THREAD = threading.local()
+THREAD.tenant = "acme"
+REQUEST = SimpleNamespace(tenant="acme", articles=Article.objects.filter(title="acme"))
+
+
+def thread_local():
+    return Article.objects.filter(title=THREAD.tenant)
+
+
+def on_the_connection():
+    return Article.objects.filter(title=connection.alias)
+
+
+def on_an_object():
+    return Article.objects.filter(title=REQUEST.tenant)
+
+
+def queryset_on_an_object():
+    return REQUEST.articles.order_by("id")
+
+
+class Computed(type):
+    @property
+    def tenant(cls) -> str:
+        return "acme"
+
+
+class Config(metaclass=Computed):
+    pass
+
+
+def computed_by_a_class():
+    return Article.objects.filter(title=Config.tenant)
+
+
+TODAY = Q(published_on=lazy(datetime.date.today, datetime.date)())
+IN_MUTABLE = Q(title__in=MUTABLE)
+NESTED = Q(rank=1) | Q(title=Lower(Value(lazy(str, str)())))
+
+
+def lazy_in_q():
+    return Article.objects.filter(TODAY)
+
+
+def list_in_q():
+    return Article.objects.filter(IN_MUTABLE)
+
+
+def lazy_deep_in_q():
+    return Article.objects.filter(NESTED)
+
+
 @pytest.mark.parametrize(
     ("fn", "params", "mentions"),
     [
+        (json_key, ["key"], "KeyTextTransform() with a parameter"),
+        (json_key_through_a_local_name, ["key"], "Coalesce() with a parameter"),
+        (method_of_an_expression, ["score"], "bitand() with a parameter"),
+        (thread_local, [], "THREAD.tenant"),
+        (on_the_connection, [], "connection.alias"),
+        (on_an_object, [], "REQUEST.tenant"),
+        (queryset_on_an_object, [], "REQUEST.articles"),
+        (computed_by_a_class, [], "Config.tenant"),
+        (lazy_in_q, [], "TODAY"),
+        (list_in_q, [], "IN_MUTABLE"),
+        (lazy_deep_in_q, [], "NESTED"),
         (reads_the_clock, [], "datetime.date.today()"),
         (reads_django_clock, [], "timezone.now()"),
         (reads_request_state, [], "current_tenant()"),
@@ -234,6 +332,12 @@ def test_a_function_that_could_freeze_or_hide_a_value_is_refused(
         check_pure(fn, params)
     assert refused.value.reason.code == "not-pure"
     assert mentions in refused.value.reason.message
+
+
+def test_a_function_behind_a_cache_is_refused() -> None:
+    with pytest.raises(NotEligible) as refused:
+        check_pure(functools.lru_cache(chain), ["min_score"])
+    assert refused.value.reason.code == "source-unavailable"
 
 
 def test_a_function_without_source_is_refused() -> None:

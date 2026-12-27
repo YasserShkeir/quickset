@@ -4,7 +4,9 @@
 native executor reads, and the kinds that keep a route on a lower tier.
 """
 
+from django.contrib.postgres.fields import ArrayField, HStoreField, IntegerRangeField
 from django.db import models
+from django.db.models.functions import Lower
 
 
 class Author(models.Model):
@@ -82,6 +84,13 @@ class EveryField(models.Model):
     ip = models.GenericIPAddressField()
     uuid = models.UUIDField()
     json = models.JSONField()
+    array = ArrayField(models.IntegerField())
+    array_text = ArrayField(models.CharField(max_length=50))
+    hstore = HStoreField()
+    range = IntegerRangeField()
+    generated = models.GeneratedField(
+        expression=Lower("char"), output_field=models.CharField(max_length=50), db_persist=True
+    )
     author = models.ForeignKey(Author, on_delete=models.CASCADE, related_name="+")
     # A key that is text, so a relation is also compared with a string.
     parent = models.ForeignKey("self", to_field="slug", on_delete=models.CASCADE, related_name="+")

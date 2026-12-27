@@ -4,18 +4,23 @@ the route on the ORM tier."""
 
 from __future__ import annotations
 
+import contextlib
 import functools
+import gc
+import importlib
 import sys
 import typing
 from collections.abc import Callable, Iterator
 from contextvars import ContextVar
+from pathlib import Path
 from typing import Any
 
 import msgspec
 import pytest
 from django.db import connection, models
 from django.db.backends.signals import connection_created
-from django.db.models import CharField, Field, Func, IntegerField, Q
+from django.db.models import CharField, Field, Func, IntegerField, Q, Value
+from django.db.models.functions import Concat
 from django.test.utils import register_lookup
 from django.utils.translation import gettext_lazy
 
@@ -24,7 +29,7 @@ from quickset.errors import NotEligible
 from quickset.params import read_params
 from quickset.plan import Plan
 from quickset.shape import read_shape
-from quickset.watch import Watcher
+from quickset.watch import Watcher, _is_stdlib
 from tests.project.models import Article
 from tests.routes import ArticleBrief
 
@@ -85,6 +90,31 @@ class Ordered(models.Model):
         ordering = (Shouted("name"),)
 
 
+class InLanguage(models.Model):
+    name = models.CharField(max_length=30)
+
+    class Meta:
+        app_label = "project"
+        managed = False
+        ordering = (Concat("name", Value(gettext_lazy("Yes"))),)
+
+
+class ConvertedField(models.CharField):
+    """Makes its converters once, from the tenant of that moment."""
+
+    def get_db_converters(self, connection: Any) -> Any:
+        current = tenant.get()
+        return [lambda value, expression, connection: f"{current}:{value}"]
+
+
+class Converted(models.Model):
+    name = ConvertedField(max_length=30)
+
+    class Meta:
+        app_label = "project"
+        managed = False
+
+
 class OfTenant(models.Lookup):
     """Compares with the current tenant. In a plan, every request would get the tenant of the capture."""
 
@@ -122,6 +152,10 @@ class Row(msgspec.Struct):
     id: int
 
 
+class Named(msgspec.Struct):
+    name: str
+
+
 def plan_of(fn: Callable[..., Any]) -> Plan:
     shape = read_shape(typing.get_type_hints(fn)["return"])
     return capture(fn, read_params(fn, "/x"), shape, max_cases=64)
@@ -155,9 +189,6 @@ def scoped(fn: Callable[..., Any]) -> Callable[..., Any]:
 @scoped
 def scoped_articles() -> list[ArticleBrief]:
     return Article.objects.order_by("id")
-
-
-HEADLINE = Q(title=gettext_lazy("Yes"))
 
 
 def by_phone(q: str) -> list[Row]:
@@ -196,12 +227,16 @@ def in_default_order() -> list[Row]:
     return Ordered.objects.all()
 
 
+def selects_converted() -> list[Named]:
+    return Converted.objects.order_by("id")
+
+
 def bare(title: str) -> list[ArticleBrief]:
     return Article.objects.filter(title__bare=title)
 
 
-def in_the_language() -> list[ArticleBrief]:
-    return Article.objects.filter(HEADLINE)
+def in_a_lazy_order() -> list[Row]:
+    return InLanguage.objects.all()
 
 
 @pytest.mark.parametrize(
@@ -237,8 +272,59 @@ def test_a_class_that_runs_no_code_of_its_own_is_accepted() -> None:
     assert statement.bind({"q": "x"}) == ["x"]
 
 
-def test_a_query_that_reads_the_active_language_is_refused() -> None:
-    assert refusal(in_the_language)[0] == "language"
+def test_a_query_that_evaluates_a_lazy_value_is_refused() -> None:
+    assert refusal(in_a_lazy_order)[0] == "lazy-value"
+
+
+def test_the_converters_that_a_field_makes_are_watched() -> None:
+    assert "ConvertedField.get_db_converters" in refusal(selects_converted)[1]
+
+
+def test_an_app_with_the_name_of_a_standard_module_is_not_the_standard_library(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "profile.py").write_text("def prepare(self, value):\n    return value\n")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.delitem(sys.modules, "profile", raising=False)
+    _is_stdlib.cache_clear()
+    try:
+        monkeypatch.setattr(StampedField, "get_prep_value", importlib.import_module("profile").prepare)
+        assert "profile.prepare" in refusal(by_stamped)[1]
+    finally:
+        sys.modules.pop("profile", None)
+        _is_stdlib.cache_clear()
+
+
+def test_an_import_while_django_compiles_is_not_part_of_the_query(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tools that trace a process hook into imports, and Django imports some modules late."""
+    looked_for: list[str] = []
+
+    class Hook:
+        def find_spec(self, name: str, path: Any = None, target: Any = None) -> None:
+            looked_for.append(name)
+
+    monkeypatch.setattr(sys, "meta_path", [Hook(), *sys.meta_path])
+    monkeypatch.delitem(sys.modules, "this", raising=False)
+    with contextlib.redirect_stdout(None), Watcher(None).watching():
+        import this  # noqa: F401
+    assert "this" in looked_for
+
+
+def test_the_garbage_collector_does_not_run_code_in_a_watched_block() -> None:
+    ran: list[str] = []
+
+    def hook(phase: str, info: dict[str, int]) -> None:
+        ran.append(phase)
+
+    threshold = gc.get_threshold()
+    gc.callbacks.append(hook)
+    gc.set_threshold(1)
+    try:
+        assert plan_of(by_stamped).cases
+        assert gc.isenabled() and ran
+    finally:
+        gc.set_threshold(*threshold)
+        gc.callbacks.remove(hook)
 
 
 def test_a_decorator_around_the_function_is_not_part_of_what_was_read() -> None:

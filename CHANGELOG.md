@@ -17,12 +17,22 @@ minor version may change the API.
   and `native` tiers. A lookup that reads the current tenant kept the tenant of
   the capture, so a request could get the rows of another tenant. With
   django-phonenumber-field, a number that the field rewrites found no row.
-  Now a query may run only Django's own code. Any other route stays on the
-  `orm` tier, and `quickset check` names the function that ran.
-  Jacob Walls asked the question that found this.
+  quickset now watches the Python code that runs while Django builds the query,
+  and a route that runs other code stays on the `orm` tier. `quickset check`
+  names the function. Jacob Walls asked the question that found this.
+- A route that read request state from an attribute, such as
+  `filter(tenant=connection.tenant)` or an attribute of a `threading.local`,
+  kept the value of the capture for every request. Only constants of a module,
+  a class or the settings are accepted now.
+- A module-level `Q` that held a lazy value or a list kept the value of the
+  capture. It is refused now. Use a tuple for a constant.
+- A `str` parameter used as a JSON key, `KeyTextTransform(key, "data")`, found
+  other rows for a key that looks like a number. A parameter may now go only to
+  the expressions that the tests compare with Django: `Q`, `Value`, `When`,
+  `SearchQuery` and an operand of `F()`.
 
-  If you cannot upgrade, set `tier="orm"` on each route whose query uses such a
-  field or lookup.
+  All of these affect 0.1.0 to 0.2.0. If you cannot upgrade, set `tier="orm"` on
+  each route that does one of them.
 
 ### Changed
 
@@ -31,6 +41,11 @@ minor version may change the API.
   full-text search, and of GeoDjango now keep a route on the `orm` tier.
 - A query that depends on the active language, and a function with a decorator
   that runs code of its own, stay on the `orm` tier.
+
+### Fixed
+
+- A route function behind `functools.lru_cache` raised `TypeError` when it was
+  declared. It is now served on the `orm` tier.
 
 - The benchmark of the README is a run on django-bolt 0.14.0 from PyPI, on
   machines of GitHub Actions, where anyone can read the log. The workflow

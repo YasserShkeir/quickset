@@ -13,7 +13,7 @@ So the sample runs are watched. A route is refused when:
   the standard library;
 * a field or a lookup has a method that cannot be watched, such as one behind
   ``lru_cache`` or one written in C;
-* Django reads the active language;
+* a lazy value is evaluated, or Django reads the active language;
 * a lookup is not in :data:`CHECKED_LOOKUPS`.
 
 What counts is the code that runs, not the class. A field that only changes
@@ -22,16 +22,20 @@ What counts is the code that runs, not the class. A field that only changes
 
 from __future__ import annotations
 
+import gc
 import sys
+import sysconfig
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from functools import cached_property
+from functools import cache, cached_property
+from pathlib import Path
 from types import CodeType, FrameType, FunctionType
 from typing import Any
 
 from django.db.backends.base.base import BaseDatabaseWrapper
 from django.db.models import Field, Lookup
 from django.db.models.expressions import BaseExpression
+from django.utils.functional import Promise
 from django.utils.functional import cached_property as django_cached_property
 
 from .errors import NotEligible
@@ -50,6 +54,9 @@ _KNOWN_PACKAGES = (
     "asgiref",
     "psycopg",
     "psycopg2",
+    "MySQLdb",
+    "pymysql",
+    "oracledb",
     "quickset",
 )
 _LANGUAGE = "django.utils.translation"
@@ -156,9 +163,11 @@ class Watcher:
         self._unknown: str | None = None
         self._classes: set[type] = set()
         self._reads_language = False
-        # The call that opened a connection, while it runs. What a backend or
-        # a receiver does to a connection does not change the SQL.
-        self._connecting: FrameType | None = None
+        self._reads_lazy_value = False
+        # A call whose code is not of the query, while it runs: one that opens a
+        # connection (a backend or a receiver can add code of its own), or an
+        # import (other tools hook into those).
+        self._apart: FrameType | None = None
 
     @contextmanager
     def watching(self) -> Iterator[None]:
@@ -167,24 +176,32 @@ class Watcher:
         The judgement comes first when the block raises too: an error or an
         empty result can itself be the work of unknown code.
         """
+        # The garbage collector can run code of anyone, at any moment.
+        collects = gc.isenabled()
+        gc.disable()
         previous = sys.getprofile()
         sys.setprofile(self._see)
         try:
             yield
         finally:
             sys.setprofile(previous)
-            self._connecting = None
+            if collects:
+                gc.enable()
+            self._apart = None
             self._judge()
 
     def _see(self, frame: FrameType, event: str, arg: Any) -> None:
-        if self._connecting is not None:
-            if event == "return" and frame is self._connecting:
-                self._connecting = None
+        if self._apart is not None:
+            if event == "return" and frame is self._apart:
+                self._apart = None
             return
         if event != "call":
             return
         code = frame.f_code
         module = frame.f_globals.get("__name__") or ""
+        if module == "importlib._bootstrap" and code.co_name == "_find_and_load":
+            self._apart = frame
+            return
         if code is not self._allowed and not _is_known(module):
             self._unknown = self._unknown or f"{module}.{code.co_qualname}"
             return
@@ -194,9 +211,13 @@ class Watcher:
             owner = frame.f_locals.get("self")
             if isinstance(owner, BaseDatabaseWrapper):
                 if code.co_name in ("ensure_connection", "connect", "cursor"):
-                    self._connecting = frame
+                    self._apart = frame
             elif isinstance(owner, Field | Lookup | BaseExpression):
                 self._classes.add(type(owner))
+            elif isinstance(owner, Promise):
+                # What it calls can be written in C, as ContextVar.get is, and
+                # a profiler would not show whose it is.
+                self._reads_lazy_value = True
 
     def _judge(self) -> None:
         unknown = self._unknown or next(filter(None, map(_unwatchable, self._classes)), None)
@@ -206,6 +227,8 @@ class Watcher:
                 f"the query runs {unknown}(), which is not part of Django, "
                 "and quickset cannot know what it does with other values",
             )
+        if self._reads_lazy_value:
+            raise NotEligible("lazy-value", "the query evaluates a lazy value, which a plan would freeze")
         if self._reads_language:
             raise NotEligible(
                 "language", "the query depends on the active language, which a plan would freeze"
@@ -223,11 +246,27 @@ def _is_inside(module: str, package: str) -> bool:
 
 def _is_known(module: str) -> bool:
     return (
-        module.partition(".")[0] in sys.stdlib_module_names
+        _is_stdlib(module.partition(".")[0])
         # collections.namedtuple writes the constructor of each class in a namespace of its own.
         or module.startswith("namedtuple_")
         or any(_is_inside(module, package) for package in _KNOWN_PACKAGES)
     )
+
+
+@cache
+def _is_stdlib(top: str) -> bool:
+    """Return whether a top-level module is of the standard library.
+
+    The name is not enough: a project can have an app called `profile`.
+    """
+    if top not in sys.stdlib_module_names:
+        return False
+    file = getattr(sys.modules.get(top), "__file__", None)
+    if file is None:
+        return top in sys.builtin_module_names or top in sys.modules
+    path = Path(file).resolve()
+    roots = {Path(sysconfig.get_path(name)).resolve() for name in ("stdlib", "platstdlib")}
+    return "site-packages" not in path.parts and any(root in path.parents for root in roots)
 
 
 def _django_name(cls: type) -> str:

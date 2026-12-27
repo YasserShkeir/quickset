@@ -10,6 +10,7 @@ from django.contrib.postgres.search import SearchQuery, SearchVector
 from django.db.models import CharField, Lookup
 from django.test.utils import register_lookup
 
+from quickset import capture as capture_module
 from quickset.capture import _MARKS, _str_samples, capture
 from quickset.errors import NotEligible
 from quickset.params import read_params
@@ -291,7 +292,11 @@ def test_django_binds_a_string_that_it_builds_from_lexemes() -> None:
 
 
 @needs_lexeme
-def test_a_lexeme_is_refused() -> None:
+def test_a_lexeme_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(NotEligible) as refused:
+        plan_of(lexeme_search)
+    assert refused.value.reason.code == "not-pure"  # only Value and a few others may take a parameter
+    monkeypatch.setattr(capture_module, "check_pure", lambda fn, names: None)
     # The bound value is never the term itself, and Lexeme("") raises. So the
     # route stays with Django, whichever of the two is seen first.
     with pytest.raises(NotEligible) as refused:

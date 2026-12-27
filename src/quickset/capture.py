@@ -120,7 +120,9 @@ class _Tracer:
             except EmptyResultSet:
                 return _Trace(None, ())
             if self.columns is None:
-                self.columns = _read_columns(compiler, queryset, self._shape)
+                # The converters that a field gives now are kept for every request.
+                with self._watcher.watching():
+                    self.columns = _read_columns(compiler, queryset, self._shape)
             return _Trace(sql, tuple(args))
         except NotEligible:
             raise

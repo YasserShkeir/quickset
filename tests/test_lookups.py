@@ -1,4 +1,4 @@
-"""Every lookup of every field of Django, against Django itself.
+"""Every lookup of each field in ``EveryField``, against Django itself.
 
 quickset accepts a lookup because it is in ``CHECKED_LOOKUPS``, and a lookup is
 there because of this file. Each lookup of each field is captured with one
@@ -9,14 +9,16 @@ value, for many values that the capture never saw.
 from __future__ import annotations
 
 import random
+import typing
 from collections.abc import Callable, Iterator
 from typing import Any
 
 import msgspec
 import pytest
+from django.contrib.postgres.search import SearchQuery, SearchVector
 from django.core.exceptions import EmptyResultSet
 from django.db import connections
-from django.db.models import Field, Transform
+from django.db.models import Case, F, Field, Q, Transform, Value, When
 
 from quickset import capture as capture_module
 from quickset.capture import capture
@@ -141,6 +143,51 @@ def test_a_plan_binds_what_django_writes(field: Field, alias: str, monkeypatch: 
                         [(type(arg), arg) for arg in statement.bind({"v": value})],
                     )
                     assert got == expected, (path, kind.__name__, value)
+
+
+def in_value(v: str) -> list[Out]:
+    return EveryField.objects.filter(char=Value(v))
+
+
+def in_q(v: str) -> list[Out]:
+    return EveryField.objects.filter(Q(char=v) | ~Q(text=v))
+
+
+def in_when(v: str) -> list[Out]:
+    return EveryField.objects.filter(integer=Case(When(char=v, then=Value(1)), default=Value(0)))
+
+
+def in_search_query(v: str) -> list[Out]:
+    return EveryField.objects.annotate(vector=SearchVector("text")).filter(vector=SearchQuery(v))
+
+
+def int_in_value(v: int) -> list[Out]:
+    return EveryField.objects.filter(integer=Value(v) + F("small"))
+
+
+def int_beside_f(v: int) -> list[Out]:
+    return EveryField.objects.filter(integer=F("small") + v)
+
+
+def int_in_when(v: int) -> list[Out]:
+    return EveryField.objects.filter(integer=Case(When(small=v, then=v), default=Value(0)))
+
+
+@pytest.mark.parametrize(
+    "fn",
+    [in_value, in_q, in_when, in_search_query, int_in_value, int_beside_f, int_in_when],
+    ids=lambda fn: fn.__name__,
+)
+def test_what_may_be_given_a_parameter_binds_what_django_writes(fn: Callable[..., Any]) -> None:
+    """The classes in ``purity._TAKE_A_PARAMETER``, and an operand of an expression."""
+    shape = read_shape(list[Out])
+    kind = typing.get_type_hints(fn)["v"]
+    plan = capture(fn, read_params(fn, "/x"), shape, max_cases=64)
+    for value in VALUES[kind]:
+        expected = compiled(select_columns(fn(value), shape), "default")
+        statement = plan.statement_for({"v": value})
+        got = statement and (statement.sql, [(type(arg), arg) for arg in statement.bind({"v": value})])
+        assert got == expected, value
 
 
 def test_every_listed_lookup_is_one_that_these_tests_try() -> None:
