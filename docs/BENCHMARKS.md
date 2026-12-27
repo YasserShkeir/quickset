@@ -10,11 +10,11 @@ JSON file. The tables under "Results" are a copy of `latest.md`.
 django-bolt can serve: plain Django-Bolt, and the plan tier on a thread. It
 writes `bench/results/released.json` and `released.md`.
 
-**The results in this document are from 2 to 9 December 2026.** Django-Bolt
-0.14.0, of 13 December, released native routes and event-loop reads. Before
-it, `make bench` ran on a commit of Django-Bolt's master branch, and every
-other run on release 0.13.0. The tests run on 0.14.0 now, and so does every
-`make bench` target. A run on 0.14.0 is not in this document yet.
+**The results are from two setups.** Those under "Results" are from 27 December
+2026, on django-bolt 0.14.0 from PyPI, on machines of GitHub Actions. All the
+others are from 2 to 9 December 2026, on one laptop: "On Django-Bolt's master
+branch" on a commit of that branch, and the rest on release 0.13.0. Compare
+figures within one setup only.
 
 `make bench-django` measures Django alone, with no Django-Bolt, next to the
 django-bolt that PyPI has: the same three queries as plain Django views
@@ -48,10 +48,11 @@ variant and stops unless the bodies are byte for byte the same.
 
 ## How to read the numbers
 
-- **They are from one laptop.** The server, the load generator and PostgreSQL
-  share one Docker Desktop virtual machine on an Apple-silicon MacBook. The
-  numbers compare the variants with each other. They say nothing about another
-  machine, and they are not production measurements.
+- **Everything runs on one machine**: the server, the load generator and
+  PostgreSQL. Under "Results" that is a virtual machine of GitHub Actions with
+  four CPUs. In the other sections it is Docker Desktop on an Apple-silicon
+  MacBook. The numbers compare the variants with each other. They say nothing
+  about another machine, and they are not production measurements.
 - **One server process.** The Python variants are bound to about one core by
   the GIL. The native tier is not: its executor has two threads of its own.
   Part of its lead in requests per second is that. *Server CPU per request* is
@@ -63,8 +64,8 @@ variant and stops unless the bodies are byte for byte the same.
   the Python routes do not pay for one.
 - **p99 is noisy** here, because everything shares one machine. Do not compare
   two p99 values that are close.
-- **The CPUs are pinned**: the server on four, the load generator on two,
-  PostgreSQL on five others. Without pinning, the same script gave lower
+- **The CPUs are pinned**: on the laptop the server on four, the load generator
+  on two, PostgreSQL on five others, and on GitHub's machines two, one and one. Without pinning, the same script gave lower
   figures for every variant and a wider spread, because the three compete. The
   column "Slowest to fastest run" shows the spread of the five runs. Pinning
   needs 11 CPUs in Docker. With fewer, `make bench` runs without it and says
@@ -72,7 +73,90 @@ variant and stops unless the bodies are byte for byte the same.
 
 ## Results
 
+These are from 27 December 2026, on the releases that PyPI has: django-bolt
+0.14.0 and Django 6.1.4. The machine is a runner of GitHub Actions with four
+arm64 CPUs (Neoverse-N2): two for the server, one for wrk and one for
+PostgreSQL. [The run is public](https://github.com/YasserShkeir/quickset/actions/runs/52098818667),
+and `.github/workflows/bench.yml` repeats it.
+
 <!-- results:start -->
+| Condition | Value |
+| --- | --- |
+| date | 2026-12-27 11:19 UTC |
+| machine | aarch64, 4 CPUs visible, Linux 7.0.0-1020-azure |
+| python | 3.13.18 |
+| django | 6.1.4 |
+| django-bolt | 0.14.0 (from PyPI) |
+| msgspec | 0.23.0 |
+| psycopg | 3.3.11 |
+| server | 1 process for each variant, on CPUs 0-1; Django-Bolt with runbolt; native executor with 2 threads and 8 connections; plain Django with gunicorn 27.0.1 and uvicorn 0.58.0, no middleware, a connection that stays open (a pool for the async views) |
+| database | PostgreSQL 17 in a second container, on its own CPUs (compose.bench.yaml), 2000 articles |
+| load | wrk in the server's container, on CPUs 2, 1 threads, 64 connections, 8 s for each run, median of 5 runs |
+| access log | off for every variant |
+
+### 10 rows, filtered and ordered
+
+`GET /list?min_score=10`
+
+| Variant | Requests/s | Slowest to fastest run | vs Django-Bolt | p50 | p99 | Server CPU per request |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Django alone, gunicorn, 1 sync worker | 772 | 770 to 776 | 0.63x | 81.10 ms | 92.94 ms | 1,099 µs |
+| Django-Bolt | 1,223 | 1,216 to 1,237 | 1.00x | 49.43 ms | 89.49 ms | 954 µs |
+| quickset, plan tier | 2,834 | 2,803 to 2,903 | 2.32x | 21.22 ms | 38.91 ms | 456 µs |
+| quickset, native tier | 8,784 | 8,760 to 8,839 | 7.18x | 7.09 ms | 10.23 ms | 115 µs |
+| Django-Bolt, reads on its event loop | 1,508 | 1,503 to 1,642 | 1.23x | 41.95 ms | 58.25 ms | 663 µs |
+| quickset, plan tier, reads on the event loop | 5,541 | 5,526 to 5,566 | 4.53x | 11.37 ms | 20.43 ms | 181 µs |
+
+### 100 rows
+
+`GET /page?min_score=10`
+
+| Variant | Requests/s | Slowest to fastest run | vs Django-Bolt | p50 | p99 | Server CPU per request |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Django alone, gunicorn, 1 sync worker | 593 | 582 to 594 | 0.68x | 105.71 ms | 117.38 ms | 1,441 µs |
+| Django-Bolt | 866 | 860 to 878 | 1.00x | 66.88 ms | 112.20 ms | 1,312 µs |
+| quickset, plan tier | 1,431 | 1,421 to 1,448 | 1.65x | 41.48 ms | 74.74 ms | 861 µs |
+| quickset, native tier | 3,142 | 3,140 to 3,147 | 3.63x | 19.87 ms | 25.95 ms | 205 µs |
+| Django-Bolt, reads on its event loop | 950 | 944 to 959 | 1.10x | 67.31 ms | 79.81 ms | 1,052 µs |
+| quickset, plan tier, reads on the event loop | 1,862 | 1,854 to 1,875 | 2.15x | 34.06 ms | 41.93 ms | 537 µs |
+
+### 1 row by primary key
+
+`GET /detail/1234`
+
+| Variant | Requests/s | Slowest to fastest run | vs Django-Bolt | p50 | p99 | Server CPU per request |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Django alone, gunicorn, 1 sync worker | 900 | 894 to 904 | 0.63x | 69.78 ms | 80.65 ms | 951 µs |
+| Django-Bolt | 1,423 | 1,417 to 1,455 | 1.00x | 42.72 ms | 79.53 ms | 837 µs |
+| quickset, plan tier | 3,436 | 3,425 to 3,460 | 2.41x | 17.54 ms | 32.27 ms | 388 µs |
+| quickset, native tier | 9,171 | 9,122 to 9,205 | 6.44x | 6.83 ms | 9.82 ms | 94 µs |
+| Django-Bolt, reads on its event loop | 2,202 | 2,175 to 2,222 | 1.55x | 28.50 ms | 39.30 ms | 455 µs |
+| quickset, plan tier, reads on the event loop | 7,304 | 7,168 to 7,316 | 5.13x | 8.66 ms | 15.01 ms | 137 µs |
+<!-- results:end -->
+
+### The same run on three machines
+
+The workflow runs everything three times, each time on a machine of its own.
+The tables above are the first machine. `bench/results/github-2.md` and
+`github-3.md` are the others. Requests per second, next to plain Django-Bolt on
+the same machine, lowest to highest of the three:
+
+| Variant | 10 rows | 100 rows | 1 row by its key | CPU per request, 10 rows |
+| --- | ---: | ---: | ---: | ---: |
+| Django alone, 1 sync worker | 0.6x | 0.7x | 0.6x | 1,099 to 1,156 µs |
+| Django-Bolt, reads on its event loop | 1.2 to 1.3x | 1.1 to 1.2x | 1.5 to 1.6x | 652 to 666 µs |
+| quickset, plan tier | 2.3x | 1.6 to 1.7x | 2.3 to 2.5x | 456 to 473 µs |
+| quickset, plan tier, reads on the event loop | 4.5 to 4.8x | 2.1 to 2.3x | 5.1 to 5.4x | 173 to 181 µs |
+| quickset, native tier | 7.2 to 7.5x | 3.6 to 3.8x | 6.4 to 7.2x | 115 to 121 µs |
+| Django-Bolt | 1.0x | 1.0x | 1.0x | 954 to 976 µs |
+
+## On Django-Bolt's master branch, on a laptop
+
+Django-Bolt's event-loop reads and native routes were first measured here on
+2 December 2026, before release 0.14.0 had them. The files are
+`bench/results/master.json` and `master.md`.
+
+<!-- master:start -->
 | Condition | Value |
 | --- | --- |
 | date | 2026-12-02 17:50 UTC |
@@ -87,7 +171,7 @@ variant and stops unless the bodies are byte for byte the same.
 | load | wrk in the server's container, on CPUs 4-5, 2 threads, 64 connections, 8 s for each run, median of 5 runs |
 | access log | off for every variant |
 
-## 10 rows, filtered and ordered
+### 10 rows, filtered and ordered
 
 `GET /list?min_score=10`
 
@@ -99,7 +183,7 @@ variant and stops unless the bodies are byte for byte the same.
 | Django-Bolt, reads on its event loop | 4,209 | 4,186 to 4,273 | 1.44x | 14.73 ms | 19.60 ms | 238 µs |
 | quickset, plan tier, reads on the event loop | 14,713 | 11,798 to 15,502 | 5.05x | 3.97 ms | 12.27 ms | 68 µs |
 
-## 100 rows
+### 100 rows
 
 `GET /page?min_score=10`
 
@@ -111,7 +195,7 @@ variant and stops unless the bodies are byte for byte the same.
 | Django-Bolt, reads on its event loop | 2,369 | 2,276 to 2,465 | 1.24x | 27.06 ms | 40.11 ms | 423 µs |
 | quickset, plan tier, reads on the event loop | 3,934 | 3,841 to 4,003 | 2.06x | 15.81 ms | 28.30 ms | 254 µs |
 
-## 1 row by primary key
+### 1 row by primary key
 
 `GET /detail/1234`
 
@@ -122,7 +206,7 @@ variant and stops unless the bodies are byte for byte the same.
 | quickset, native tier | 67,004 | 62,226 to 68,425 | 20.26x | 0.91 ms | 3.47 ms | 34 µs |
 | Django-Bolt, reads on its event loop | 5,564 | 5,103 to 5,883 | 1.68x | 10.85 ms | 24.80 ms | 180 µs |
 | quickset, plan tier, reads on the event loop | 23,689 | 23,298 to 24,277 | 7.16x | 2.53 ms | 4.72 ms | 42 µs |
-<!-- results:end -->
+<!-- master:end -->
 
 ## On Django-Bolt 0.13.0
 
@@ -489,6 +573,25 @@ vary: that shows how much one process can answer, not the latency below that.
   for both: an idle server spends CPU between requests too.
 
 ## What the numbers say
+
+On django-bolt 0.14.0, on GitHub's machines (the tables under "Results"):
+
+- **The plan tier on a thread** answered 2.3 times the requests of plain
+  Django-Bolt on the 10-row route. A request cost about half the CPU: 456 µs
+  against 954 µs.
+- **The plan tier on the event loop** answered 4.5 to 4.8 times the requests,
+  for 181 µs. Django-Bolt alone with the same setting answered 1.2 to 1.3
+  times, for 663 µs.
+- **The native tier** answered 7.2 to 7.5 times the requests, for 115 µs. That
+  is less than the 19 times of the laptop. Here its server used about one of
+  its two CPUs (8,784 requests a second at 115 µs each), so the server was not
+  the limit. PostgreSQL and wrk had one CPU each. With more CPUs around it,
+  the native tier has more to give, and the Python variants, which the GIL
+  holds to about one core, do not.
+- **Django alone**, with one gunicorn worker, answered 0.6 times the requests
+  of Django-Bolt, for a little more CPU: 1,099 µs against 954 µs.
+
+On the laptop, from 2 to 9 December (every other table):
 
 <!-- reading:start -->
 - **The plan tier on a thread** answers 1.8 times the requests of plain

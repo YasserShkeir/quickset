@@ -34,8 +34,8 @@ Each is open to change.
   route is not in Django-Bolt's access log or OpenAPI document.
 - **The plan tier on the event loop is the tier to recommend** on a Django-Bolt
   that has `BOLT_ASYNC_ORM_ON_LOOP`. In the benchmark it removes most of the CPU
-  of a request (391 µs to 68 µs on a 10-row route; the native tier reaches
-  42 µs), and it changes nothing else about the route. The native tier is for
+  of a request (954 µs to 181 µs on a 10-row route; the native tier reaches
+  115 µs), and it changes nothing else about the route. The native tier is for
   the busiest public routes: it needs no Python at all, so one process uses
   several cores.
 - **Fail closed.** A route that quickset cannot prove safe stays an ordinary
