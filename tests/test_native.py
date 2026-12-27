@@ -6,6 +6,7 @@ from __future__ import annotations
 import datetime
 import json
 import os
+import sys
 from collections.abc import Iterator
 from types import SimpleNamespace
 from typing import Any
@@ -142,6 +143,17 @@ def test_require_native_stops_startup_when_the_route_cannot_be_native() -> None:
 
     with pytest.raises(TierRequirementError, match="requires the native tier and reached the plan tier"):
         declare(response_model=list[Omits], require="native")
+
+
+@pytest.mark.parametrize("other", [{"SPEC_VERSION": 0}, {}], ids=["another number", "no number"])
+def test_an_executor_of_another_format_keeps_a_route_in_python(
+    monkeypatch: pytest.MonkeyPatch, other: dict[str, Any]
+) -> None:
+    executor = SimpleNamespace(__version__="9.9.9", **other)
+    monkeypatch.setitem(sys.modules, "quickset_native", executor)
+    route = declare()
+    assert blocker(route) == "native-version"
+    assert "quickset-native 9.9.9" in str(route.reasons[-1])
 
 
 # -- the executor, called without a server -------------------------------------

@@ -204,6 +204,10 @@ read path and query as Bolt does -> pick the case -> bind -> tokio-postgres on i
     -> write JSON as msgspec does -> respond
 ```
 
+The package and the executor are installed separately, so each carries the number
+of the specification format (`SPEC_VERSION`). When the numbers differ, no route
+becomes native, and `quickset check` says which versions are installed.
+
 A route becomes native only when all of these hold. Each one is a `Reason` code
 that `quickset check` prints.
 

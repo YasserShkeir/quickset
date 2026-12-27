@@ -30,6 +30,10 @@ from .params import ParamKind, ParamSpec
 from .plan import PYTHON_CONVERSION, Column, Plan, Statement
 from .shape import Shape
 
+# The format of the route specification. It is SPEC_VERSION in
+# native/src/spec.rs too: change both together.
+_SPEC_VERSION = 1
+
 # PostgreSQL type OIDs.
 _INT2, _INT4, _INT8 = 21, 23, 20
 _TEXT, _VARCHAR = 25, 1043
@@ -92,7 +96,11 @@ _MAX_INT_DIGITS = 4300
 
 
 def load() -> Any:
-    """Return the executor module. Raises :class:`NotEligible` when it is not installed."""
+    """Return the executor module.
+
+    Raises :class:`NotEligible` when it is not installed, or when it reads
+    another format of the route specification than this quickset writes.
+    """
     try:
         import quickset_native
     except ImportError as exc:
@@ -100,6 +108,15 @@ def load() -> Any:
             "native-missing",
             f"the quickset_native module is not installed ({exc})",
         ) from exc
+    if getattr(quickset_native, "SPEC_VERSION", None) != _SPEC_VERSION:
+        from . import __version__
+
+        installed = getattr(quickset_native, "__version__", "unknown")
+        raise NotEligible(
+            "native-version",
+            f"quickset-native {installed} does not match django-quickset {__version__}; "
+            "install the same version of both",
+        )
     return quickset_native
 
 

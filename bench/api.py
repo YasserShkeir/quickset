@@ -27,7 +27,7 @@ from tests.routes import ArticleOut
 
 api = BoltAPI()
 plan = Quickset(api, tier="plan")
-# The executor has no wheel yet, so a Django-Bolt with native routes can be
+# The executor is a package of its own, so a Django-Bolt with native routes can be
 # installed without it. The native routes are declared only where both are.
 native = (
     Quickset(api, tier="native")

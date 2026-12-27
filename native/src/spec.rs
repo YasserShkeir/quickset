@@ -5,6 +5,11 @@
 
 use serde::Deserialize;
 
+/// The format of the specification. `quickset.native` has the same number, and
+/// refuses an executor that has another one. Change both together, whenever a
+/// quickset and an executor from before the change would misread each other.
+pub const SPEC_VERSION: u32 = 1;
+
 #[derive(Deserialize)]
 pub struct RouteSpec {
     /// For log lines, for example `GET /articles`.

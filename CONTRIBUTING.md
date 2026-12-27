@@ -38,6 +38,8 @@ make format    # format the Python and the Rust code
 
 - One change in each pull request, with `make test` and `make lint` passing.
 - Add a line to `CHANGELOG.md` under "Unreleased" for anything a user can notice.
+- If the change alters the route specification that `src/quickset/native.py`
+  writes and `native/src/spec.rs` reads, raise `SPEC_VERSION` in both files.
 - If the change follows a new release of django-bolt, update its version in
   `docker/Dockerfile` and `.github/workflows/ci.yml`, the commit of that release
   in `native/Cargo.toml` and `.github/workflows/ci.yml`, and `docs/TESTING.md`,

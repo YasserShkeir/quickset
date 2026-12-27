@@ -219,6 +219,7 @@ fn encode_date(py: Python<'_>, days: i32) -> Option<Bound<'_, PyBytes>> {
 #[pymodule]
 fn quickset_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("__version__", env!("CARGO_PKG_VERSION"))?;
+    module.add("SPEC_VERSION", spec::SPEC_VERSION)?;
     module.add_function(wrap_pyfunction!(make_handler, module)?)?;
     module.add_function(wrap_pyfunction!(call, module)?)?;
     module.add_function(wrap_pyfunction!(shutdown, module)?)?;

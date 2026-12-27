@@ -29,11 +29,11 @@ has no native routes, and with the newest one.
 
 | Run | django-bolt | Tiers that can run | Command | Tests |
 | --- | --- | --- | --- | --- |
-| `minimum` | 0.13.0 from PyPI, the oldest that is supported | `orm`, `plan` | `make test-minimum` | 322 pass, 26 skip |
-| `released` | 0.14.0 from PyPI, with the executor built from `native/` | `orm`, `plan`, `native` | `make test-released` | 347 pass, 1 skip |
-| `released`, reads on the event loop | the same, with `BOLT_ASYNC_ORM_ON_LOOP = True` | the same; the `plan` tier reads on the event loop | `make test-released-loop` | 348 pass |
+| `minimum` | 0.13.0 from PyPI, the oldest that is supported | `orm`, `plan` | `make test-minimum` | 322 pass, 28 skip |
+| `released` | 0.14.0 from PyPI, with the executor built from `native/` | `orm`, `plan`, `native` | `make test-released` | 349 pass, 1 skip |
+| `released`, reads on the event loop | the same, with `BOLT_ASYNC_ORM_ON_LOOP = True` | the same; the `plan` tier reads on the event loop | `make test-released-loop` | 350 pass |
 
-`make test` runs all three. The counts are from 2026-12-20.
+`make test` runs all three. The counts are from 2026-12-27.
 
 When a version in `docker/Dockerfile` changes, build the image again with
 `make build`. `scripts/in-container` stops when the image and
@@ -117,11 +117,12 @@ the parity test pick it up.
 - Other databases than PostgreSQL. The plan tier does not depend on PostgreSQL,
   but nothing here runs it elsewhere.
 - Django 5.2 and 6.0, and Python 3.12 and 3.14, in the image: it has Django 6.1
-  and Python 3.13. CI runs the Python tiers on the others.
+  and Python 3.13. CI runs the others.
 - `runbolt --processes N` with more than one process, except in the benchmark,
   which uses one.
 - TLS to the database: the native tier refuses it.
-- macOS and Windows. Everything here runs on Linux in Docker.
+- Windows. The benchmark and the runs in Docker are on Linux. CI also runs the
+  tests on macOS, with the wheel of the executor.
 
 ## Continuous integration
 
@@ -135,6 +136,7 @@ the parity test pick it up.
 | Test, django-bolt the oldest supported | The Python tiers on django-bolt 0.13.0, with Python 3.12 and Django 5.2, the oldest of each |
 | Test, django-bolt from PyPI, every tier | Every tier on django-bolt 0.14.0 with the executor, on Python 3.13 and Django 6.1: on threads, with reads on the event loop, and twice through PgBouncer |
 | Test, django-bolt master | What the job above runs, on django-bolt built from source at a pinned commit. The branch rule of the repository requires a check with this name. The commit is the one of release 0.14.0. A later commit of the master branch can be put there to try a change before its release. |
+| Wheel (one job for each of Linux and macOS, x86-64 and arm64) | Builds the wheel of the executor, installs it with `django-quickset[native]`, checks that quickset accepts it, and runs every tier on it. The jobs are spread over Python 3.12 to 3.14 and Django 5.2 to 6.1. A release uploads these wheels. |
 
 The versions that `pyproject.toml` declares are the ones in this table. The
 version of django-bolt is written in `docker/Dockerfile` and in
@@ -145,4 +147,5 @@ this document.
 
 `.github/workflows/publish.yml` releases a version when a tag such as `v0.1.0`
 is pushed. It runs the jobs above first, checks that the tag is the version of
-the package, and uploads to PyPI by trusted publishing.
+both packages (`src/quickset/__init__.py` and `native/Cargo.toml`), and uploads
+to PyPI by trusted publishing: `quickset-native` first, then `django-quickset`.

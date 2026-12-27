@@ -1,17 +1,36 @@
 [build-system]
-requires = ["maturin>=1.8,<2.0"]
+requires = ["maturin>=1.9.6,<2"]
 build-backend = "maturin"
 
 [project]
 name = "quickset-native"
-version = "0.1.0"
+# The version is the one in Cargo.toml. It is always the version of
+# django-quickset too (publish.yml checks it).
+dynamic = ["version"]
 description = "The native executor of quickset, for Django-Bolt native routes."
+readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Yasser Shkeir" }]
 classifiers = [
-    "Programming Language :: Rust",
+    "Development Status :: 3 - Alpha",
+    "Framework :: Django",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Programming Language :: Python :: Implementation :: CPython",
+    "Programming Language :: Rust",
 ]
+
+[project.urls]
+Repository = "https://github.com/YasserShkeir/quickset"
+Documentation = "https://github.com/YasserShkeir/quickset/tree/main/docs"
+Issues = "https://github.com/YasserShkeir/quickset/issues"
+Changelog = "https://github.com/YasserShkeir/quickset/blob/main/CHANGELOG.md"
 
 [tool.maturin]
 features = ["extension-module"]

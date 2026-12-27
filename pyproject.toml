@@ -33,6 +33,10 @@ dependencies = [
     "msgspec>=0.20",
 ]
 
+[project.optional-dependencies]
+# The native tier: the Rust executor (native/), and a django-bolt with native routes.
+native = ["django-bolt>=0.14", "quickset-native~=0.2.0"]
+
 [project.urls]
 Repository = "https://github.com/YasserShkeir/quickset"
 Documentation = "https://github.com/YasserShkeir/quickset/tree/main/docs"
