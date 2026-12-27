@@ -1,7 +1,10 @@
 name: Publish to PyPI
 
 # Push a tag such as v0.1.0 to release. The tag must be the version in
-# src/quickset/__init__.py, and the changelog must have a section for it.
+# src/quickset/__init__.py and in native/Cargo.toml, and the changelog must
+# have a section for it. The tag releases both packages: quickset-native first,
+# because the [native] extra of django-quickset asks for it. Each upload waits
+# for an approval in the environment `pypi`.
 on:
   push:
     tags:
@@ -23,12 +26,14 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - name: The tag must be the version of the package
+      - name: The tag must be the version of both packages
         run: |
           tag="${GITHUB_REF_NAME#v}"
           package="$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' src/quickset/__init__.py)"
-          echo "tag ${tag}, package ${package}"
+          native="$(sed -n 's/^version = "\(.*\)"$/\1/p' native/Cargo.toml)"
+          echo "tag ${tag}, package ${package}, native executor ${native}"
           test "${tag}" = "${package}"
+          test "${tag}" = "${native}"
       - name: The changelog must have this version
         run: grep -q "^## \[${GITHUB_REF_NAME#v}\]" CHANGELOG.md
       - run: pip install build twine
@@ -39,9 +44,32 @@ jobs:
           name: dist
           path: dist/
 
+  publish-native:
+    name: Publish the native executor to PyPI
+    needs: [ci, build]
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/quickset-native
+    permissions:
+      id-token: write # trusted publishing: PyPI checks that this workflow asked
+    steps:
+      # The wheels and the source distribution that the CI jobs built.
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: native-*
+          path: dist/
+          merge-multiple: true
+      - name: Four wheels and one source distribution
+        run: |
+          ls dist
+          test "$(ls dist/*.whl | wc -l)" -eq 4
+          test "$(ls dist/*.tar.gz | wc -l)" -eq 1
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
   publish:
     name: Publish to PyPI
-    needs: [ci, build]
+    needs: publish-native
     runs-on: ubuntu-latest
     environment:
       name: pypi
@@ -67,6 +95,11 @@ jobs:
         with:
           name: dist
           path: dist/
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: native-*
+          path: dist/
+          merge-multiple: true
       - name: Take the notes of this version from the changelog
         run: |
           awk -v version="${GITHUB_REF_NAME#v}" '

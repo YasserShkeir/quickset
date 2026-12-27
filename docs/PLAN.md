@@ -3,12 +3,12 @@
 What is built, what comes next, and what is decided.
 For how it works, see [DESIGN.md](DESIGN.md). For the facts it rests on, see [FINDINGS.md](FINDINGS.md).
 
-Last updated: 2026-12-20.
+Last updated: 2026-12-27.
 
 ## Where it stands
 
 quickset 0.1.0 is the first release. The Python package is on PyPI as
-`django-quickset`. The native executor is built from this repository.
+`django-quickset`. The native executor is a second package, `quickset-native`.
 
 | Part | State |
 | --- | --- |
@@ -19,7 +19,7 @@ quickset 0.1.0 is the first release. The Python package is on PyPI as
 | `manage.py quickset check` | Done |
 | Test environment (Docker, two django-bolt versions, three runs) | Done: `make test` |
 | Benchmark | Done: `make bench`, results in [BENCHMARKS.md](BENCHMARKS.md) |
-| Packaging | The Python package is on PyPI, and CI runs every test. The native executor has no wheel yet ("Next", 1). |
+| Packaging | The Python package is on PyPI, and CI runs every test. The native executor is a second package, `quickset-native`: CI builds and tests its wheels, and the next release uploads them. |
 
 ## Decisions
 
@@ -49,29 +49,24 @@ Each is open to change.
 
 In order. Each item is small enough to finish and test on its own.
 
-1. **Wheels for the native executor:** `quickset-native` (abi3, Linux and
-   macOS, x86-64 and arm64). Django-Bolt released native routes in 0.14.0, on
-   2026-12-13, so nothing waits on Django-Bolt any more. Until the wheels
-   exist, the executor is built from this repository, against the commit of
-   that release.
-2. **`manage.py quickset verify`.** Send generated requests to each tier of every
+1. **`manage.py quickset verify`.** Send generated requests to each tier of every
    route and compare the bytes, as `tests/parity.py` does. It lets a project prove
    parity on its own data before it switches a route on.
-3. **Pagination.** `limit` and `offset` parameters with bounds, added by quickset
+2. **Pagination.** `limit` and `offset` parameters with bounds, added by quickset
    as `LIMIT $n OFFSET $m`. Today a slice with a parameter is not eligible,
    because Django writes the numbers into the SQL text.
-4. **`contains`, `startswith`, `endswith`.** Recognize Django's wrapper
+3. **`contains`, `startswith`, `endswith`.** Recognize Django's wrapper
    (`%` + escaped text + `%`) and apply it at request time. Search-as-you-type
    routes are hot, and today they stay on the `orm` tier.
-5. **More native column types:** `numeric` (as Python prints a `Decimal`),
+4. **More native column types:** `numeric` (as Python prints a `Decimal`),
    `float8`, `jsonb`, `time`. Each needs its writer checked against msgspec with
    a property test, as the existing ones are.
-6. **More parameter types:** `uuid`, `date`, `datetime`, and `T | None`. `None`
+5. **More parameter types:** `uuid`, `date`, `datetime`, and `T | None`. `None`
    is its own case, because Django writes `IS NULL`.
-7. **The active time zone as a bound value** on the plan tier, so that `__date`
+6. **The active time zone as a bound value** on the plan tier, so that `__date`
    lookups become eligible.
-8. **TLS** for the native executor (`tokio-postgres-rustls`), and a Unix socket.
-9. **A lock file.** `quickset check --write` records each plan and what
+7. **TLS** for the native executor (`tokio-postgres-rustls`), and a Unix socket.
+8. **A lock file.** `quickset check --write` records each plan and what
    PostgreSQL described. Startup then needs no database connection, and a
    deployment fails early when a migration changed a plan.
 

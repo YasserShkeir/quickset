@@ -175,9 +175,96 @@ jobs:
           QUICKSET_TEST_KEEPDB: "1"
           QUICKSET_TEST_POOLER: "1"
 
+  # The wheels of the native executor. publish.yml uploads the ones that this
+  # job built and tested, so a release has no build of its own.
+  wheels:
+    name: Wheel (${{ matrix.name }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # One abi3 wheel serves every Python from 3.12, so the Pythons are spread over the systems.
+        include:
+          - { name: linux-x86_64, runner: ubuntu-latest, target: x86_64, python: "3.14", django: "6.1" }
+          - { name: linux-arm64, runner: ubuntu-24.04-arm, target: aarch64, python: "3.12", django: "5.2" }
+          - name: macos-arm64
+            runner: macos-15
+            target: aarch64
+            python: "3.13"
+            django: "6.1"
+            postgres_sha256: 2f752033b208f9a6a12ef64a9ee23bf19149cff160841980db1e221bf7d24809
+          - name: macos-x86_64
+            runner: macos-15-intel
+            target: x86_64
+            python: "3.13"
+            django: "6.0"
+            postgres_sha256: 34ba0eca0f15776b4ab9a07b2decc6fb0b1910a57870ad7d7dacb7399b43c9bd
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      # Before the wheel: the wheel is built in a container that runs as root,
+      # and it would own native/dist.
+      - name: Build the source distribution
+        if: matrix.name == 'linux-x86_64'
+        uses: PyO3/maturin-action@v1
+        with:
+          working-directory: native
+          command: sdist
+          args: --out dist
+      # pip builds it like this on a system that has no wheel.
+      - name: The source distribution must build
+        if: matrix.name == 'linux-x86_64'
+        run: |
+          rustup toolchain install "${RUST_VERSION}" --profile minimal
+          RUSTUP_TOOLCHAIN="${RUST_VERSION}" pip wheel --no-deps --wheel-dir "${RUNNER_TEMP}/from-source" native/dist/*.tar.gz
+      - name: Build the wheel
+        uses: PyO3/maturin-action@v1
+        with:
+          working-directory: native
+          target: ${{ matrix.target }}
+          manylinux: "2014"
+          rust-toolchain: ${{ env.RUST_VERSION }}
+          args: --release --locked --out dist
+      - name: Start PostgreSQL (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          docker run --detach --name postgres --publish 5432:5432 \
+            --env POSTGRES_USER=quickset --env POSTGRES_PASSWORD=quickset postgres:17-alpine
+          timeout 60 sh -c 'until docker exec postgres pg_isready -h 127.0.0.1 -U quickset; do sleep 1; done'
+      # Homebrew builds no PostgreSQL for Intel Macs any more, so both Macs take these binaries.
+      - name: Start PostgreSQL (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          archive="postgresql-17.12.0-${{ matrix.target }}-apple-darwin"
+          cd "${RUNNER_TEMP}"
+          curl --fail --silent --show-error --location --retry 3 --output postgres.tar.gz \
+            "https://github.com/theseus-rs/postgresql-binaries/releases/download/17.12.0/${archive}.tar.gz"
+          echo "${{ matrix.postgres_sha256 }}  postgres.tar.gz" | shasum --algorithm 256 --check
+          tar -xzf postgres.tar.gz
+          "${archive}/bin/initdb" --pgdata=data --username=quickset --auth=trust --encoding=UTF8 --locale=en_US.UTF-8
+          "${archive}/bin/pg_ctl" --pgdata=data --log=postgres.log --wait start
+      # The wheel is named, and quickset asks for its [native] extra, so pip
+      # stops here when the extra does not accept the version of the wheel.
+      - name: Install the wheel, with quickset and its [native] extra
+        run: |
+          pip install native/dist/*.whl ".[native]" "django-bolt==${BOLT_RELEASED_VERSION}" \
+            "Django~=${{ matrix.django }}.0" ${TEST_REQUIREMENTS}
+      # Without an executor that quickset accepts, the native tests are skipped.
+      - name: quickset must accept the wheel
+        run: python -c "from quickset import native; print(native.load().__version__)"
+      - run: pytest
+      - uses: actions/upload-artifact@v7
+        with:
+          name: native-${{ matrix.name }}
+          path: native/dist/
+          if-no-files-found: error
+
   # Django-Bolt built from source, at the commit BOLT_MASTER_REF. The branch
   # rule of this repository requires a check with this name, so it runs what
-  # the job above runs. The executor is the one built for the release.
+  # test-every-tier runs. The executor is the one built for the release.
   test-master:
     name: Test (django-bolt master, every tier)
     runs-on: ubuntu-latest
