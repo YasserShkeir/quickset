@@ -46,8 +46,8 @@ that keeps prepared statements (`max_prepared_statements = 200`), and once
 through one that keeps none, with `DISABLE_SERVER_SIDE_CURSORS` on the
 database, as Django's documentation asks for transaction pooling. The test
 database is kept at the end of those runs (`QUICKSET_TEST_KEEPDB`): PgBouncer
-keeps server connections to it, so it cannot be dropped. On 2026-12-20, on
-django-bolt 0.14.0: 347 pass and 1 skip, then 346 pass and 2 skip.
+keeps server connections to it, so it cannot be dropped. On 2026-12-27, on
+django-bolt 0.14.0: 349 pass and 1 skip, then 348 pass and 2 skip.
 
 The versions are arguments at the top of `docker/Dockerfile`. `native/Cargo.toml`
 takes `bolt-native-abi` from the commit of the release that the `released`

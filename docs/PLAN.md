@@ -19,7 +19,7 @@ quickset 0.1.0 is the first release. The Python package is on PyPI as
 | `manage.py quickset check` | Done |
 | Test environment (Docker, two django-bolt versions, three runs) | Done: `make test` |
 | Benchmark | Done: `make bench`, results in [BENCHMARKS.md](BENCHMARKS.md) |
-| Packaging | The Python package is on PyPI, and CI runs every test. The native executor is a second package, `quickset-native`: CI builds and tests its wheels, and the next release uploads them. |
+| Packaging | The Python package is on PyPI, and CI runs every test. The native executor is a second package, `quickset-native`: CI builds and tests its wheels, and each release uploads them. |
 
 ## Decisions
 
