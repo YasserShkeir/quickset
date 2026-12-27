@@ -7,6 +7,13 @@ minor version may change the API.
 
 ## [Unreleased]
 
+### Changed
+
+- The benchmark of the README is a run on django-bolt 0.14.0 from PyPI, on
+  machines of GitHub Actions, where anyone can read the log. The workflow
+  "Benchmark" repeats it. The results of 2 December stay in
+  `docs/BENCHMARKS.md`.
+
 ## [0.2.0] - 2026-12-27
 
 ### Added

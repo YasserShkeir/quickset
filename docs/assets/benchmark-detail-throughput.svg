@@ -15,26 +15,26 @@
     <use href="#bolt" fill="#F25C05"/>
   </g>
 <text x="138.0" y="102.0" font-size="34" font-weight="700" fill="#14201B" text-anchor="start">quickset</text>
-<text x="1128.0" y="100.0" font-size="22" font-weight="400" fill="#5C6B64" text-anchor="end">benchmark · 2026-12-02 · Django-Bolt master</text>
+<text x="1128.0" y="100.0" font-size="22" font-weight="400" fill="#5C6B64" text-anchor="end">benchmark · 2026-12-27</text>
 <line x1="72" y1="134" x2="1128" y2="134" stroke="#E4E1D8" stroke-width="2"/>
 <text x="72.0" y="190.0" font-size="44" font-weight="700" fill="#14201B" text-anchor="start">Requests per second</text>
 <text x="72.0" y="230.0" font-size="22" font-weight="400" fill="#5C6B64" text-anchor="start">1 row by primary key. Higher is better.</text>
 <text x="72.0" y="301.0" font-size="24" font-weight="400" fill="#14201B" text-anchor="start">Django-Bolt</text>
-<rect x="472" y="268" width="24.0" height="48" rx="6" fill="#A9B2AD"/>
-<text x="512.0" y="302.0" font-size="28" font-weight="700" fill="#14201B" text-anchor="start">3,307</text>
+<rect x="472" y="268" width="75.4" height="48" rx="6" fill="#A9B2AD"/>
+<text x="563.4" y="302.0" font-size="28" font-weight="700" fill="#14201B" text-anchor="start">1,423</text>
 <text x="72.0" y="373.0" font-size="24" font-weight="400" fill="#14201B" text-anchor="start">Django-Bolt, reads on its loop</text>
-<rect x="472" y="340" width="40.4" height="48" rx="6" fill="#A9B2AD"/>
-<text x="528.4" y="374.0" font-size="28" font-weight="700" fill="#14201B" text-anchor="start">5,564</text>
+<rect x="472" y="340" width="116.7" height="48" rx="6" fill="#A9B2AD"/>
+<text x="604.7" y="374.0" font-size="28" font-weight="700" fill="#14201B" text-anchor="start">2,202</text>
 <text x="72.0" y="445.0" font-size="24" font-weight="600" fill="#14201B" text-anchor="start">quickset, plan tier</text>
-<rect x="472" y="412" width="44.0" height="48" rx="6" fill="#0C4B33"/>
-<text x="532.0" y="446.0" font-size="28" font-weight="700" fill="#14201B" text-anchor="start">6,072</text>
+<rect x="472" y="412" width="182.1" height="48" rx="6" fill="#0C4B33"/>
+<text x="670.1" y="446.0" font-size="28" font-weight="700" fill="#14201B" text-anchor="start">3,436</text>
 <text x="72.0" y="517.0" font-size="24" font-weight="600" fill="#14201B" text-anchor="start">quickset, plan tier, on the loop</text>
-<rect x="472" y="484" width="171.8" height="48" rx="6" fill="#0C4B33"/>
-<text x="659.8" y="518.0" font-size="28" font-weight="700" fill="#14201B" text-anchor="start">23,689</text>
+<rect x="472" y="484" width="387.1" height="48" rx="6" fill="#0C4B33"/>
+<text x="875.1" y="518.0" font-size="28" font-weight="700" fill="#14201B" text-anchor="start">7,304</text>
 <text x="72.0" y="589.0" font-size="24" font-weight="600" fill="#14201B" text-anchor="start">quickset, native tier</text>
 <rect x="472" y="556" width="486.0" height="48" rx="6" fill="#F25C05"/>
-<text x="974.0" y="590.0" font-size="28" font-weight="700" fill="#14201B" text-anchor="start">67,004</text>
+<text x="974.0" y="590.0" font-size="28" font-weight="700" fill="#14201B" text-anchor="start">9,171</text>
 <line x1="72" y1="634" x2="1128" y2="634" stroke="#E4E1D8" stroke-width="2"/>
 <text x="72.0" y="670.0" font-size="19" font-weight="400" fill="#5C6B64" text-anchor="start">One server process. PostgreSQL 17 in a second container. The same bytes from every variant.</text>
-<text x="72.0" y="696.0" font-size="19" font-weight="400" fill="#5C6B64" text-anchor="start">wrk with 64 connections, median of 5 runs of 8 seconds. Docker, aarch64, 11 CPUs.</text>
+<text x="72.0" y="696.0" font-size="19" font-weight="400" fill="#5C6B64" text-anchor="start">wrk with 64 connections, median of 5 runs of 8 seconds. Docker, aarch64, 4 CPUs.</text>
 </svg>

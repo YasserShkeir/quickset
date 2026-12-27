@@ -1,0 +1,44 @@
+name: Benchmark
+
+# The benchmark on machines of GitHub, where nothing else runs. Start it by
+# hand, or push a branch named bench/<anything>. Each of the three jobs has a
+# machine of its own and runs every variant on it, so compare the variants
+# within one job, and the ratios between the jobs. The results are in the
+# summary and in the artifacts of the run.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["bench/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    name: Benchmark (machine ${{ matrix.machine }})
+    # Four CPUs of an arm64 server.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [1, 2, 3]
+    env:
+      QUICKSET_DB_CPUS: "3"
+    steps:
+      - uses: actions/checkout@v7
+      - name: The machine
+        run: lscpu
+      - run: docker compose build dev
+      - name: Every way to serve the routes, one after another
+        run: >-
+          docker compose -f compose.yaml -f compose.bench.yaml run --rm dev
+          scripts/in-container released python bench/run.py
+          --server-cpus 0-1 --load-cpus 2 --threads 1 --output github
+          --variants django-sync,bolt,plan,bolt-loop,plan-loop,native
+      - run: cat bench/results/github.md >> "${GITHUB_STEP_SUMMARY}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bench-${{ matrix.machine }}
+          path: bench/results/github.*
+          if-no-files-found: error

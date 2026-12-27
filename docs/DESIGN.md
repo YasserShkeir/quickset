@@ -187,8 +187,8 @@ The statement runs in one of two ways:
   own QuerySets.
 
 The second way is much faster (see [BENCHMARKS.md](BENCHMARKS.md)). On a
-10-row route a request costs 68 µs of server CPU, where plain Django-Bolt uses
-391 µs and the native tier 42 µs. It keeps authentication, guards, the access
+10-row route a request costs 181 µs of server CPU, where plain Django-Bolt uses
+954 µs and the native tier 115 µs. It keeps authentication, guards, the access
 log and OpenAPI.
 
 ## What the native tier does (`native.py`, `native/`)

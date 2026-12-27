@@ -19,6 +19,10 @@ make shell           # a shell in the container
 make clean           # remove the containers, the volumes and the image
 ```
 
+The workflow "Benchmark" (`.github/workflows/bench.yml`) runs the benchmark on
+three machines of GitHub, for figures that do not depend on a busy laptop.
+Start it by hand, or push a branch named `bench/<anything>`.
+
 Pass arguments to pytest with `ARGS`: `make test-released ARGS="tests/test_parity.py -k fuzz"`.
 
 ## Three runs, one image
