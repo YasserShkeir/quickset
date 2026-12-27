@@ -4,7 +4,8 @@
 `bench/results/latest.json` and `bench/results/latest.md`. Then `make figures`
 draws the charts (`bench/chart.py`) and the diagrams of the README
 (`bench/diagrams.py`) in `docs/assets/`. Every figure in them comes from the
-JSON file. The tables under "Results" are a copy of `latest.md`.
+JSON file. The tables under "Results" are a copy of `latest.md`, which
+the workflow "Benchmark" wrote (machine 1), with Django alone as a sixth variant.
 
 `make bench-released` runs only the two variants that every supported
 django-bolt can serve: plain Django-Bolt, and the plan tier on a thread. It
@@ -33,10 +34,12 @@ writes `bench/results/<name>.json` and `<name>.md`.
 
 ## What is compared
 
-Each workload is one query with one response, served five ways by the same server:
+Each workload is one query with one response, served by the
+same server in five ways. The run under "Results" has Django alone too:
 
 | Variant | What serves the route |
 | --- | --- |
+| Django alone, gunicorn, 1 sync worker | The same query as a plain Django view, with no Django-Bolt. |
 | Django-Bolt | A plain handler that returns the QuerySet, as the Django-Bolt documentation writes it. |
 | Django-Bolt, reads on its event loop | The same, with `BOLT_ASYNC_ORM_ON_LOOP = True`: Rust sends the query, so no thread waits for the database. Django-Bolt 0.14.0 or later. |
 | quickset, plan tier | The recorded statement, on Django's connection, on a thread. |
@@ -482,8 +485,8 @@ Microseconds for one read, the median round. CPU leaves out the wait for Postgre
   53 µs of CPU, and about 123 µs elapsed with the wait for PostgreSQL.
 - **Rows to dicts, validation and JSON are small for 10 rows**: under 10 µs
   together.
-- The server's saving in `make bench` (about 160 to 210 µs a request) is of
-  the same size. HTTP and Django-Bolt's own work are not in these stages, and
+- The server's saving on the same laptop (about 160 to 210 µs a request, see
+  the next section) is of the same size. HTTP and Django-Bolt's own work are not in these stages, and
   the two paths share them.
 
 ## The spread across fresh processes
@@ -584,10 +587,10 @@ On django-bolt 0.14.0, on GitHub's machines (the tables under "Results"):
   times, for 663 µs.
 - **The native tier** answered 7.2 to 7.5 times the requests, for 115 µs. That
   is less than the 19 times of the laptop. Here its server used about one of
-  its two CPUs (8,784 requests a second at 115 µs each), so the server was not
-  the limit. PostgreSQL and wrk had one CPU each. With more CPUs around it,
-  the native tier has more to give, and the Python variants, which the GIL
-  holds to about one core, do not.
+  its two CPUs (8,784 requests a second at 115 µs each), so the CPU of the
+  server was not the limit. PostgreSQL and wrk had one CPU each, and the
+  executor has two threads and eight connections. Which of them was the limit
+  was not measured.
 - **Django alone**, with one gunicorn worker, answered 0.6 times the requests
   of Django-Bolt, for a little more CPU: 1,099 µs against 954 µs.
 

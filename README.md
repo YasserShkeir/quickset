@@ -213,8 +213,9 @@ The saving held in every one of five fresh server processes. And at a steady
 1,000 requests a second, far below the limit, the latency is the same: the
 saving shows as spare CPU, and near the limit of one process.
 
-Run it yourself: `make build`, then `make bench`. Or fork the repository and
-start the workflow "Benchmark" under Actions. With fewer than 11 CPUs in
+Run it yourself: `make build`, then `make bench`, which measures every row but
+Django alone (`make bench-django` has that one). Or fork the repository and
+start the workflow "Benchmark" under Actions, which measures all six. With fewer than 11 CPUs in
 Docker, `make bench` runs without pinning the CPUs, and says so.
 
 ## What a route must be
@@ -279,7 +280,7 @@ Everything runs in Docker. Nothing is installed on the host, and no port is publ
 ```bash
 make build            # once: builds the image (a few minutes)
 make test             # every test: the oldest django-bolt that is supported, the newest that is tested, and that one with reads on the event loop
-make bench            # the benchmark: the five variants of the first table, on django-bolt from PyPI
+make bench            # the benchmark: every row of the table but Django alone, on django-bolt from PyPI
 make bench-released   # only plain Django-Bolt and the plan tier on threads
 make bench-django     # Django alone, on gunicorn and uvicorn, next to django-bolt from PyPI
 ```
