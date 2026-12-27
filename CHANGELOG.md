@@ -7,6 +7,8 @@ minor version may change the API.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-27
+
 ### Added
 
 - `quickset-native`, the Rust executor of the `native` tier, as a package with
@@ -117,7 +119,8 @@ The first release.
 - The `QUICKSET` setting: `TIER`, `MAX_CASES`, `NATIVE_POOL_SIZE`,
   `NATIVE_WORKER_THREADS`, `NATIVE_ALLOW_CONNECTION_RECEIVERS`.
 
-[Unreleased]: https://github.com/YasserShkeir/quickset/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/YasserShkeir/quickset/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/YasserShkeir/quickset/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/YasserShkeir/quickset/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/YasserShkeir/quickset/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/YasserShkeir/quickset/releases/tag/v0.1.0

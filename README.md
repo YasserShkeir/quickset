@@ -7,7 +7,7 @@
 Serve a Django-Bolt read route from SQL that is captured once, on Django's
 own connection or from a Rust executor, with the same response as before.
 
-> **Status: alpha (0.1).** The `plan` tier works with Django-Bolt 0.13.0 or
+> **Status: alpha (0.2).** The `plan` tier works with Django-Bolt 0.13.0 or
 > later. Its event-loop form and the `native` tier need Django-Bolt 0.14.0 or
 > later. The table under "Install" has the details.
 
@@ -47,14 +47,12 @@ What you get depends on your Django-Bolt:
 | --- | --- |
 | django-bolt 0.13.0 or later | The `plan` tier, on threads. On a 10-row route with django-bolt 0.13.0 it answered 5,499 requests a second where Django-Bolt answered 2,745. |
 | django-bolt 0.14.0 or later, and `BOLT_ASYNC_ORM_ON_LOOP = True` | The `plan` tier on the event loop |
-| django-bolt 0.14.0 or later, and the executor built from this repository | The `native` tier |
+| django-bolt 0.14.0 or later, and `pip install "django-quickset[native]"` | The `native` tier |
 
-The executor of the `native` tier has no wheel yet. Build it from this
-repository, which needs a Rust toolchain:
-
-```bash
-pip install "quickset-native @ git+https://github.com/YasserShkeir/quickset#subdirectory=native"
-```
+The `[native]` extra adds [quickset-native](https://pypi.org/project/quickset-native/),
+the Rust executor. It has wheels for Linux (glibc) and macOS, on x86-64 and
+arm64, so no Rust toolchain is needed there. A route uses it only when you ask
+for the `native` tier.
 
 [examples/blog](examples/blog) is a small project that starts with one command.
 
